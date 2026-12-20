@@ -1,0 +1,15 @@
+# Caps what the namespace can request so a runaway HPA or a bad rollout cannot starve the cluster.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: shop-quota
+  namespace: shop
+  labels:
+    app.kubernetes.io/part-of: checkout
+spec:
+  hard:
+    requests.cpu: "4"
+    requests.memory: 4Gi
+    limits.cpu: "8"
+    limits.memory: 8Gi
+    pods: "30"

@@ -1,0 +1,21 @@
+name: build
+
+on: push
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@master
+      - name: Announce
+        run: echo "Building ${{ github.event.head_commit.message }}"
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GHCR_TOKEN }}
+      - uses: docker/build-push-action@master
+        with:
+          context: .
+          push: true
+          tags: ghcr.io/example-corp/shop-api:latest

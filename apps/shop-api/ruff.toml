@@ -1,0 +1,8 @@
+# Inherits the repo-wide rules (root pyproject.toml) and adds only what this app needs:
+# - `src`: shop_api lives here, not under the root `src/`, so import sorting must know it is first-party.
+# - test-only relaxations, because the root config's `tests/**` glob is anchored at the repo root.
+extend = "../../pyproject.toml"
+src = ["."]
+
+[lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "S603", "S607"]

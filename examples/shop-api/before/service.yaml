@@ -1,0 +1,19 @@
+apiVersion: provingground.dev/v1
+kind: Service
+metadata:
+  name: shop-api
+  owner: team-checkout
+  tier: 1
+spec:
+  dataClassification: confidential
+  dependencies:
+    - name: orders-db
+      kind: database
+      critical: true
+  slos:
+    # Declared on paper only: no burn-rate alerts, no runbook, no recovery objectives.
+    - name: availability
+      objective: 99.0
+      window: 30d
+      sli:
+        errorRatio: 'sum(rate(http_requests_total{service="shop-api",code=~"5.."}[{window}])) / sum(rate(http_requests_total{service="shop-api"}[{window}]))'

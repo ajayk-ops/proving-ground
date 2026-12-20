@@ -1,0 +1,457 @@
+{
+  "_comment": "Synthetic, hand-authored example shaped like `terraform show -json` output (format_version 1.2). Not produced by Terraform; attribute names follow azurerm 4.x. All identifiers are fictional.",
+  "format_version": "1.2",
+  "terraform_version": "1.5.7",
+  "planned_values": {
+    "root_module": {
+      "resources": [
+        {
+          "address": "azurerm_resource_group.main",
+          "mode": "managed",
+          "type": "azurerm_resource_group",
+          "name": "main",
+          "provider_name": "registry.terraform.io/hashicorp/azurerm",
+          "schema_version": 0,
+          "values": {
+            "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-shopapi",
+            "name": "rg-shopapi",
+            "location": "eastus2",
+            "managed_by": null,
+            "tags": null,
+            "timeouts": null
+          },
+          "sensitive_values": {}
+        },
+        {
+          "address": "azurerm_storage_account.legacy",
+          "mode": "managed",
+          "type": "azurerm_storage_account",
+          "name": "legacy",
+          "provider_name": "registry.terraform.io/hashicorp/azurerm",
+          "schema_version": 4,
+          "values": {
+            "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-shopapi/providers/Microsoft.Storage/storageAccounts/shopapistore01",
+            "name": "shopapistore01",
+            "location": "eastus2",
+            "resource_group_name": "rg-shopapi",
+            "account_tier": "Standard",
+            "account_kind": "StorageV2",
+            "account_replication_type": "LRS",
+            "access_tier": "Hot",
+            "min_tls_version": "TLS1_0",
+            "https_traffic_only_enabled": true,
+            "allow_nested_items_to_be_public": true,
+            "shared_access_key_enabled": true,
+            "default_to_oauth_authentication": false,
+            "public_network_access_enabled": true,
+            "cross_tenant_replication_enabled": true,
+            "infrastructure_encryption_enabled": false,
+            "is_hns_enabled": false,
+            "sftp_enabled": false,
+            "local_user_enabled": true,
+            "blob_properties": [
+              {
+                "versioning_enabled": false,
+                "change_feed_enabled": false,
+                "last_access_time_enabled": false,
+                "cors_rule": [],
+                "delete_retention_policy": [],
+                "container_delete_retention_policy": [],
+                "restore_policy": []
+              }
+            ],
+            "network_rules": [],
+            "immutability_policy": [],
+            "identity": [],
+            "customer_managed_key": [],
+            "tags": null,
+            "timeouts": null
+          },
+          "sensitive_values": {}
+        },
+        {
+          "address": "azurerm_storage_container.uploads",
+          "mode": "managed",
+          "type": "azurerm_storage_container",
+          "name": "uploads",
+          "provider_name": "registry.terraform.io/hashicorp/azurerm",
+          "schema_version": 0,
+          "values": {
+            "id": "https://shopapistore01.blob.core.windows.net/uploads",
+            "name": "uploads",
+            "container_access_type": "blob",
+            "metadata": null,
+            "has_immutability_policy": false,
+            "has_legal_hold": false,
+            "timeouts": null
+          },
+          "sensitive_values": {}
+        },
+        {
+          "address": "azurerm_key_vault.legacy",
+          "mode": "managed",
+          "type": "azurerm_key_vault",
+          "name": "legacy",
+          "provider_name": "registry.terraform.io/hashicorp/azurerm",
+          "schema_version": 0,
+          "values": {
+            "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-shopapi/providers/Microsoft.KeyVault/vaults/kv-shopapi",
+            "name": "kv-shopapi",
+            "location": "eastus2",
+            "resource_group_name": "rg-shopapi",
+            "sku_name": "standard",
+            "tenant_id": "00000000-0000-0000-0000-000000000000",
+            "rbac_authorization_enabled": false,
+            "purge_protection_enabled": false,
+            "soft_delete_retention_days": 7,
+            "public_network_access_enabled": true,
+            "enabled_for_deployment": true,
+            "enabled_for_disk_encryption": false,
+            "enabled_for_template_deployment": true,
+            "access_policy": [
+              {
+                "tenant_id": "00000000-0000-0000-0000-000000000000",
+                "object_id": "00000000-0000-0000-0000-000000000000",
+                "application_id": "",
+                "certificate_permissions": [
+                  "Get",
+                  "List",
+                  "Delete",
+                  "Purge"
+                ],
+                "key_permissions": [
+                  "Get",
+                  "List",
+                  "Delete",
+                  "Purge"
+                ],
+                "secret_permissions": [
+                  "Get",
+                  "List",
+                  "Set",
+                  "Delete",
+                  "Purge"
+                ],
+                "storage_permissions": []
+              }
+            ],
+            "network_acls": [],
+            "contact": [],
+            "tags": null,
+            "timeouts": null
+          },
+          "sensitive_values": {}
+        }
+      ]
+    }
+  },
+  "resource_changes": [
+    {
+      "address": "azurerm_resource_group.main",
+      "mode": "managed",
+      "type": "azurerm_resource_group",
+      "name": "main",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "no-op"
+        ],
+        "before": {
+          "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-shopapi",
+          "name": "rg-shopapi",
+          "location": "eastus2",
+          "managed_by": null,
+          "tags": null,
+          "timeouts": null
+        },
+        "after": {
+          "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-shopapi",
+          "name": "rg-shopapi",
+          "location": "eastus2",
+          "managed_by": null,
+          "tags": null,
+          "timeouts": null
+        },
+        "after_unknown": {},
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "azurerm_storage_account.legacy",
+      "mode": "managed",
+      "type": "azurerm_storage_account",
+      "name": "legacy",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "no-op"
+        ],
+        "before": {
+          "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-shopapi/providers/Microsoft.Storage/storageAccounts/shopapistore01",
+          "name": "shopapistore01",
+          "location": "eastus2",
+          "resource_group_name": "rg-shopapi",
+          "account_tier": "Standard",
+          "account_kind": "StorageV2",
+          "account_replication_type": "LRS",
+          "access_tier": "Hot",
+          "min_tls_version": "TLS1_0",
+          "https_traffic_only_enabled": true,
+          "allow_nested_items_to_be_public": true,
+          "shared_access_key_enabled": true,
+          "default_to_oauth_authentication": false,
+          "public_network_access_enabled": true,
+          "cross_tenant_replication_enabled": true,
+          "infrastructure_encryption_enabled": false,
+          "is_hns_enabled": false,
+          "sftp_enabled": false,
+          "local_user_enabled": true,
+          "blob_properties": [
+            {
+              "versioning_enabled": false,
+              "change_feed_enabled": false,
+              "last_access_time_enabled": false,
+              "cors_rule": [],
+              "delete_retention_policy": [],
+              "container_delete_retention_policy": [],
+              "restore_policy": []
+            }
+          ],
+          "network_rules": [],
+          "immutability_policy": [],
+          "identity": [],
+          "customer_managed_key": [],
+          "tags": null,
+          "timeouts": null
+        },
+        "after": {
+          "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-shopapi/providers/Microsoft.Storage/storageAccounts/shopapistore01",
+          "name": "shopapistore01",
+          "location": "eastus2",
+          "resource_group_name": "rg-shopapi",
+          "account_tier": "Standard",
+          "account_kind": "StorageV2",
+          "account_replication_type": "LRS",
+          "access_tier": "Hot",
+          "min_tls_version": "TLS1_0",
+          "https_traffic_only_enabled": true,
+          "allow_nested_items_to_be_public": true,
+          "shared_access_key_enabled": true,
+          "default_to_oauth_authentication": false,
+          "public_network_access_enabled": true,
+          "cross_tenant_replication_enabled": true,
+          "infrastructure_encryption_enabled": false,
+          "is_hns_enabled": false,
+          "sftp_enabled": false,
+          "local_user_enabled": true,
+          "blob_properties": [
+            {
+              "versioning_enabled": false,
+              "change_feed_enabled": false,
+              "last_access_time_enabled": false,
+              "cors_rule": [],
+              "delete_retention_policy": [],
+              "container_delete_retention_policy": [],
+              "restore_policy": []
+            }
+          ],
+          "network_rules": [],
+          "immutability_policy": [],
+          "identity": [],
+          "customer_managed_key": [],
+          "tags": null,
+          "timeouts": null
+        },
+        "after_unknown": {},
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "azurerm_storage_container.uploads",
+      "mode": "managed",
+      "type": "azurerm_storage_container",
+      "name": "uploads",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "no-op"
+        ],
+        "before": {
+          "id": "https://shopapistore01.blob.core.windows.net/uploads",
+          "name": "uploads",
+          "container_access_type": "blob",
+          "metadata": null,
+          "has_immutability_policy": false,
+          "has_legal_hold": false,
+          "timeouts": null
+        },
+        "after": {
+          "id": "https://shopapistore01.blob.core.windows.net/uploads",
+          "name": "uploads",
+          "container_access_type": "blob",
+          "metadata": null,
+          "has_immutability_policy": false,
+          "has_legal_hold": false,
+          "timeouts": null
+        },
+        "after_unknown": {},
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "azurerm_key_vault.legacy",
+      "mode": "managed",
+      "type": "azurerm_key_vault",
+      "name": "legacy",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "no-op"
+        ],
+        "before": {
+          "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-shopapi/providers/Microsoft.KeyVault/vaults/kv-shopapi",
+          "name": "kv-shopapi",
+          "location": "eastus2",
+          "resource_group_name": "rg-shopapi",
+          "sku_name": "standard",
+          "tenant_id": "00000000-0000-0000-0000-000000000000",
+          "rbac_authorization_enabled": false,
+          "purge_protection_enabled": false,
+          "soft_delete_retention_days": 7,
+          "public_network_access_enabled": true,
+          "enabled_for_deployment": true,
+          "enabled_for_disk_encryption": false,
+          "enabled_for_template_deployment": true,
+          "access_policy": [
+            {
+              "tenant_id": "00000000-0000-0000-0000-000000000000",
+              "object_id": "00000000-0000-0000-0000-000000000000",
+              "application_id": "",
+              "certificate_permissions": [
+                "Get",
+                "List",
+                "Delete",
+                "Purge"
+              ],
+              "key_permissions": [
+                "Get",
+                "List",
+                "Delete",
+                "Purge"
+              ],
+              "secret_permissions": [
+                "Get",
+                "List",
+                "Set",
+                "Delete",
+                "Purge"
+              ],
+              "storage_permissions": []
+            }
+          ],
+          "network_acls": [],
+          "contact": [],
+          "tags": null,
+          "timeouts": null
+        },
+        "after": {
+          "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-shopapi/providers/Microsoft.KeyVault/vaults/kv-shopapi",
+          "name": "kv-shopapi",
+          "location": "eastus2",
+          "resource_group_name": "rg-shopapi",
+          "sku_name": "standard",
+          "tenant_id": "00000000-0000-0000-0000-000000000000",
+          "rbac_authorization_enabled": false,
+          "purge_protection_enabled": false,
+          "soft_delete_retention_days": 7,
+          "public_network_access_enabled": true,
+          "enabled_for_deployment": true,
+          "enabled_for_disk_encryption": false,
+          "enabled_for_template_deployment": true,
+          "access_policy": [
+            {
+              "tenant_id": "00000000-0000-0000-0000-000000000000",
+              "object_id": "00000000-0000-0000-0000-000000000000",
+              "application_id": "",
+              "certificate_permissions": [
+                "Get",
+                "List",
+                "Delete",
+                "Purge"
+              ],
+              "key_permissions": [
+                "Get",
+                "List",
+                "Delete",
+                "Purge"
+              ],
+              "secret_permissions": [
+                "Get",
+                "List",
+                "Set",
+                "Delete",
+                "Purge"
+              ],
+              "storage_permissions": []
+            }
+          ],
+          "network_acls": [],
+          "contact": [],
+          "tags": null,
+          "timeouts": null
+        },
+        "after_unknown": {},
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ],
+  "configuration": {
+    "provider_config": {
+      "azurerm": {
+        "name": "azurerm",
+        "full_name": "registry.terraform.io/hashicorp/azurerm",
+        "version_constraint": "~> 4.0"
+      }
+    },
+    "root_module": {
+      "resources": [
+        {
+          "address": "azurerm_resource_group.main",
+          "mode": "managed",
+          "type": "azurerm_resource_group",
+          "name": "main",
+          "provider_config_key": "azurerm",
+          "schema_version": 0
+        },
+        {
+          "address": "azurerm_storage_account.legacy",
+          "mode": "managed",
+          "type": "azurerm_storage_account",
+          "name": "legacy",
+          "provider_config_key": "azurerm",
+          "schema_version": 0
+        },
+        {
+          "address": "azurerm_storage_container.uploads",
+          "mode": "managed",
+          "type": "azurerm_storage_container",
+          "name": "uploads",
+          "provider_config_key": "azurerm",
+          "schema_version": 0
+        },
+        {
+          "address": "azurerm_key_vault.legacy",
+          "mode": "managed",
+          "type": "azurerm_key_vault",
+          "name": "legacy",
+          "provider_config_key": "azurerm",
+          "schema_version": 0
+        }
+      ]
+    }
+  }
+}

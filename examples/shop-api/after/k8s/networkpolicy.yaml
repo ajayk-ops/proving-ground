@@ -1,0 +1,71 @@
+# Default deny for the whole namespace, then one explicit allow-list for shop-api.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: shop
+  labels:
+    app.kubernetes.io/part-of: checkout
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: shop-api-allow
+  namespace: shop
+  labels:
+    app.kubernetes.io/name: shop-api
+    app.kubernetes.io/part-of: checkout
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: shop-api
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # Callers: only namespaces that opt in with this label (ingress controller, API gateway, load tests).
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              access.example-corp.io/shop-api: allowed
+      ports:
+        - protocol: TCP
+          port: 8080
+    # Prometheus scrapes /metrics.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 8080
+  egress:
+    # DNS.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # The one dependency.
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: orders-db
+      ports:
+        - protocol: TCP
+          port: 8080

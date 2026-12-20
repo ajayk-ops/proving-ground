@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: shop-api
+spec:
+  type: LoadBalancer
+  selector:
+    app: shop-api
+  ports:
+    - port: 80
+      targetPort: 8080

@@ -1,0 +1,18 @@
+# What most teams start with: threshold alerts on raw rates. No SLO, no burn rate, no runbook.
+groups:
+  - name: shop-api
+    rules:
+      - alert: HighErrorRate
+        expr: rate(http_requests_total{service="shop-api",code=~"5.."}[1m]) > 5
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: shop-api is returning errors
+      - alert: ShopApiDown
+        expr: up{job="shop-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: shop-api target is down

@@ -1,0 +1,224 @@
+# Same groups as prometheus/rules.yaml, wrapped for the Prometheus Operator.
+# scripts/tests/test_examples_consistency.py fails if the two drift apart.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: shop-api-slo
+  namespace: shop
+  labels:
+    app.kubernetes.io/name: shop-api
+    app.kubernetes.io/part-of: checkout
+spec:
+  groups:
+  - name: slo-shop-api-availability
+    interval: 1m
+    rules:
+    - record: slo:sli_error:ratio_rate5m
+      expr: sum(rate(http_requests_total{service="shop-api",code=~"5.."}[5m])) / sum(rate(http_requests_total{service="shop-api"}[5m]))
+      labels:
+        service: shop-api
+        slo: availability
+    - record: slo:sli_error:ratio_rate30m
+      expr: sum(rate(http_requests_total{service="shop-api",code=~"5.."}[30m])) / sum(rate(http_requests_total{service="shop-api"}[30m]))
+      labels:
+        service: shop-api
+        slo: availability
+    - record: slo:sli_error:ratio_rate1h
+      expr: sum(rate(http_requests_total{service="shop-api",code=~"5.."}[1h])) / sum(rate(http_requests_total{service="shop-api"}[1h]))
+      labels:
+        service: shop-api
+        slo: availability
+    - record: slo:sli_error:ratio_rate2h
+      expr: sum(rate(http_requests_total{service="shop-api",code=~"5.."}[2h])) / sum(rate(http_requests_total{service="shop-api"}[2h]))
+      labels:
+        service: shop-api
+        slo: availability
+    - record: slo:sli_error:ratio_rate6h
+      expr: sum(rate(http_requests_total{service="shop-api",code=~"5.."}[6h])) / sum(rate(http_requests_total{service="shop-api"}[6h]))
+      labels:
+        service: shop-api
+        slo: availability
+    - record: slo:sli_error:ratio_rate1d
+      expr: sum(rate(http_requests_total{service="shop-api",code=~"5.."}[1d])) / sum(rate(http_requests_total{service="shop-api"}[1d]))
+      labels:
+        service: shop-api
+        slo: availability
+    - record: slo:sli_error:ratio_rate3d
+      expr: sum(rate(http_requests_total{service="shop-api",code=~"5.."}[3d])) / sum(rate(http_requests_total{service="shop-api"}[3d]))
+      labels:
+        service: shop-api
+        slo: availability
+    - alert: SLOBurnRate1h
+      expr: |-
+        slo:sli_error:ratio_rate1h{service="shop-api",slo="availability"} > (14.4 * 0.001)
+        and
+        slo:sli_error:ratio_rate5m{service="shop-api",slo="availability"} > (14.4 * 0.001)
+      labels:
+        severity: page
+        service: shop-api
+        slo: availability
+        burn_rate: '14.4'
+        long_window: 1h
+        short_window: 5m
+        owner: team-checkout
+      annotations:
+        summary: shop-api availability SLO is burning error budget at 14.4x or faster
+        description: The error ratio exceeded 1.44% over both 1h and 5m (objective 99.9% over 30d). Sustained for 1h, this spends 2% of the error budget.
+        runbook_url: https://github.com/example-corp/shop-api/blob/main/docs/runbooks/slo-burn.md
+    - alert: SLOBurnRate6h
+      expr: |-
+        slo:sli_error:ratio_rate6h{service="shop-api",slo="availability"} > (6 * 0.001)
+        and
+        slo:sli_error:ratio_rate30m{service="shop-api",slo="availability"} > (6 * 0.001)
+      labels:
+        severity: page
+        service: shop-api
+        slo: availability
+        burn_rate: '6'
+        long_window: 6h
+        short_window: 30m
+        owner: team-checkout
+      annotations:
+        summary: shop-api availability SLO is burning error budget at 6x or faster
+        description: The error ratio exceeded 0.6% over both 6h and 30m (objective 99.9% over 30d). Sustained for 6h, this spends 5% of the error budget.
+        runbook_url: https://github.com/example-corp/shop-api/blob/main/docs/runbooks/slo-burn.md
+    - alert: SLOBurnRate1d
+      expr: |-
+        slo:sli_error:ratio_rate1d{service="shop-api",slo="availability"} > (3 * 0.001)
+        and
+        slo:sli_error:ratio_rate2h{service="shop-api",slo="availability"} > (3 * 0.001)
+      labels:
+        severity: ticket
+        service: shop-api
+        slo: availability
+        burn_rate: '3'
+        long_window: 1d
+        short_window: 2h
+        owner: team-checkout
+      annotations:
+        summary: shop-api availability SLO is burning error budget at 3x or faster
+        description: The error ratio exceeded 0.3% over both 1d and 2h (objective 99.9% over 30d). Sustained for 1d, this spends 10% of the error budget.
+        runbook_url: https://github.com/example-corp/shop-api/blob/main/docs/runbooks/slo-burn.md
+    - alert: SLOBurnRate3d
+      expr: |-
+        slo:sli_error:ratio_rate3d{service="shop-api",slo="availability"} > (1 * 0.001)
+        and
+        slo:sli_error:ratio_rate6h{service="shop-api",slo="availability"} > (1 * 0.001)
+      labels:
+        severity: ticket
+        service: shop-api
+        slo: availability
+        burn_rate: '1'
+        long_window: 3d
+        short_window: 6h
+        owner: team-checkout
+      annotations:
+        summary: shop-api availability SLO is burning error budget at 1x or faster
+        description: The error ratio exceeded 0.1% over both 3d and 6h (objective 99.9% over 30d). Sustained for 3d, this spends 10% of the error budget.
+        runbook_url: https://github.com/example-corp/shop-api/blob/main/docs/runbooks/slo-burn.md
+  - name: slo-shop-api-latency
+    interval: 1m
+    rules:
+    - record: slo:sli_error:ratio_rate5m
+      expr: 1 - (sum(rate(http_request_duration_seconds_bucket{service="shop-api",le="0.5"}[5m])) / sum(rate(http_request_duration_seconds_count{service="shop-api"}[5m])))
+      labels:
+        service: shop-api
+        slo: latency
+    - record: slo:sli_error:ratio_rate30m
+      expr: 1 - (sum(rate(http_request_duration_seconds_bucket{service="shop-api",le="0.5"}[30m])) / sum(rate(http_request_duration_seconds_count{service="shop-api"}[30m])))
+      labels:
+        service: shop-api
+        slo: latency
+    - record: slo:sli_error:ratio_rate1h
+      expr: 1 - (sum(rate(http_request_duration_seconds_bucket{service="shop-api",le="0.5"}[1h])) / sum(rate(http_request_duration_seconds_count{service="shop-api"}[1h])))
+      labels:
+        service: shop-api
+        slo: latency
+    - record: slo:sli_error:ratio_rate2h
+      expr: 1 - (sum(rate(http_request_duration_seconds_bucket{service="shop-api",le="0.5"}[2h])) / sum(rate(http_request_duration_seconds_count{service="shop-api"}[2h])))
+      labels:
+        service: shop-api
+        slo: latency
+    - record: slo:sli_error:ratio_rate6h
+      expr: 1 - (sum(rate(http_request_duration_seconds_bucket{service="shop-api",le="0.5"}[6h])) / sum(rate(http_request_duration_seconds_count{service="shop-api"}[6h])))
+      labels:
+        service: shop-api
+        slo: latency
+    - record: slo:sli_error:ratio_rate1d
+      expr: 1 - (sum(rate(http_request_duration_seconds_bucket{service="shop-api",le="0.5"}[1d])) / sum(rate(http_request_duration_seconds_count{service="shop-api"}[1d])))
+      labels:
+        service: shop-api
+        slo: latency
+    - record: slo:sli_error:ratio_rate3d
+      expr: 1 - (sum(rate(http_request_duration_seconds_bucket{service="shop-api",le="0.5"}[3d])) / sum(rate(http_request_duration_seconds_count{service="shop-api"}[3d])))
+      labels:
+        service: shop-api
+        slo: latency
+    - alert: SLOBurnRate1h
+      expr: |-
+        slo:sli_error:ratio_rate1h{service="shop-api",slo="latency"} > (14.4 * 0.01)
+        and
+        slo:sli_error:ratio_rate5m{service="shop-api",slo="latency"} > (14.4 * 0.01)
+      labels:
+        severity: page
+        service: shop-api
+        slo: latency
+        burn_rate: '14.4'
+        long_window: 1h
+        short_window: 5m
+        owner: team-checkout
+      annotations:
+        summary: shop-api latency SLO is burning error budget at 14.4x or faster
+        description: The error ratio exceeded 14.4% over both 1h and 5m (objective 99% over 30d). Sustained for 1h, this spends 2% of the error budget.
+        runbook_url: https://github.com/example-corp/shop-api/blob/main/docs/runbooks/slo-burn.md
+    - alert: SLOBurnRate6h
+      expr: |-
+        slo:sli_error:ratio_rate6h{service="shop-api",slo="latency"} > (6 * 0.01)
+        and
+        slo:sli_error:ratio_rate30m{service="shop-api",slo="latency"} > (6 * 0.01)
+      labels:
+        severity: page
+        service: shop-api
+        slo: latency
+        burn_rate: '6'
+        long_window: 6h
+        short_window: 30m
+        owner: team-checkout
+      annotations:
+        summary: shop-api latency SLO is burning error budget at 6x or faster
+        description: The error ratio exceeded 6% over both 6h and 30m (objective 99% over 30d). Sustained for 6h, this spends 5% of the error budget.
+        runbook_url: https://github.com/example-corp/shop-api/blob/main/docs/runbooks/slo-burn.md
+    - alert: SLOBurnRate1d
+      expr: |-
+        slo:sli_error:ratio_rate1d{service="shop-api",slo="latency"} > (3 * 0.01)
+        and
+        slo:sli_error:ratio_rate2h{service="shop-api",slo="latency"} > (3 * 0.01)
+      labels:
+        severity: ticket
+        service: shop-api
+        slo: latency
+        burn_rate: '3'
+        long_window: 1d
+        short_window: 2h
+        owner: team-checkout
+      annotations:
+        summary: shop-api latency SLO is burning error budget at 3x or faster
+        description: The error ratio exceeded 3% over both 1d and 2h (objective 99% over 30d). Sustained for 1d, this spends 10% of the error budget.
+        runbook_url: https://github.com/example-corp/shop-api/blob/main/docs/runbooks/slo-burn.md
+    - alert: SLOBurnRate3d
+      expr: |-
+        slo:sli_error:ratio_rate3d{service="shop-api",slo="latency"} > (1 * 0.01)
+        and
+        slo:sli_error:ratio_rate6h{service="shop-api",slo="latency"} > (1 * 0.01)
+      labels:
+        severity: ticket
+        service: shop-api
+        slo: latency
+        burn_rate: '1'
+        long_window: 3d
+        short_window: 6h
+        owner: team-checkout
+      annotations:
+        summary: shop-api latency SLO is burning error budget at 1x or faster
+        description: The error ratio exceeded 1% over both 3d and 6h (objective 99% over 30d). Sustained for 3d, this spends 10% of the error budget.
+        runbook_url: https://github.com/example-corp/shop-api/blob/main/docs/runbooks/slo-burn.md
