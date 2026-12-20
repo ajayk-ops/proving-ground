@@ -1,0 +1,50 @@
+# EXPERIMENT: network-loss
+#
+# Hypothesis    With 20% packet loss between shop-api and orders-db, bounded retries with jittered
+#               backoff keep the availability error ratio below 1% over the window.
+# Steady state  SLI "availability", <= 1% during the experiment (a deliberately looser bound than the
+#               99.9% SLO: this experiment asks "do retries mask partial loss", not "is the SLO met").
+#               The baseline check still requires <= 0.1% before injection.
+# Injection     NetworkChaos loss 20% (correlation 25%), direction "to", shop-api -> orders-db, 3m.
+# Blast radius  Egress from shop-api to orders-db in namespace "shop".
+# Abort         gameday.sh: 1m error ratio > 5% -> delete this resource. Manual:
+#               kubectl -n shop delete networkchaos shop-api-orders-loss
+# What it can falsify  TCP retransmission timeouts can exceed the 300ms per-attempt timeout, so loss may
+#               surface as timeouts and open the circuit breaker rather than being absorbed. Either
+#               outcome is a useful finding.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: NetworkChaos
+metadata:
+  name: shop-api-orders-loss
+  namespace: shop
+  annotations:
+    provingground.dev/experiment: network-loss-orders-db
+    provingground.dev/hypothesis: >-
+      20% packet loss to orders-db is absorbed by retries: availability error ratio stays
+      below 1% over the experiment window.
+    provingground.dev/slo: availability
+    provingground.dev/steady-state: error ratio < 0.1% over 5m before injection
+    provingground.dev/max-error-ratio: "0.01"
+    provingground.dev/abort-error-ratio: "0.05"
+    provingground.dev/injected: drop 20% of packets from shop-api to orders-db for 3m
+    provingground.dev/default-duration-seconds: "180"
+spec:
+  action: loss
+  mode: all
+  selector:
+    namespaces:
+      - shop
+    labelSelectors:
+      app.kubernetes.io/name: shop-api
+  direction: to
+  target:
+    mode: all
+    selector:
+      namespaces:
+        - shop
+      labelSelectors:
+        app.kubernetes.io/name: orders-db
+  loss:
+    loss: "20"
+    correlation: "25"
+  duration: 180s

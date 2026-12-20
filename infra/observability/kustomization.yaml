@@ -1,0 +1,14 @@
+# `kubectl apply -k infra/observability` turns the dashboard JSON into a ConfigMap that the Grafana
+# sidecar picks up (label grafana_dashboard=1). One source of truth: the JSON file.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+generatorOptions:
+  disableNameSuffixHash: true
+configMapGenerator:
+  - name: shop-api-slo-dashboard
+    files:
+      - shop-api-slo.json=dashboards/shop-api-slo.json
+    options:
+      labels:
+        grafana_dashboard: "1"

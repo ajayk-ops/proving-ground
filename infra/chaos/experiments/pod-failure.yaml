@@ -1,0 +1,37 @@
+# EXPERIMENT: pod-failure
+#
+# Hypothesis    Making one shop-api pod unavailable for two minutes (container image swapped for a
+#               pause container, so it fails readiness but the Pod object stays) does not breach
+#               the availability SLO: error ratio over the window stays below 0.1%.
+# Steady state  SLI "availability", <= 0.1% over the baseline window before injection.
+# Injection     PodChaos pod-failure, mode "one", duration 2m. Unlike pod-kill the Pod is not
+#               deleted, so this tests probe-based removal from the Service rather than rescheduling.
+# Blast radius  1 of 3 shop-api pods, namespace "shop". Chaos Mesh reverts the change when the
+#               duration ends or the resource is deleted.
+# Abort         gameday.sh: 1m error ratio > 5% -> delete this resource. Manual:
+#               kubectl -n shop delete podchaos shop-api-pod-failure
+apiVersion: chaos-mesh.org/v1alpha1
+kind: PodChaos
+metadata:
+  name: shop-api-pod-failure
+  namespace: shop
+  annotations:
+    provingground.dev/experiment: pod-failure-checkout
+    provingground.dev/hypothesis: >-
+      One shop-api pod failing for 2 minutes keeps the availability error ratio below 0.1%
+      over the experiment window.
+    provingground.dev/slo: availability
+    provingground.dev/steady-state: error ratio < 0.1% over 5m
+    provingground.dev/max-error-ratio: "0.001"
+    provingground.dev/abort-error-ratio: "0.05"
+    provingground.dev/injected: make 1 of 3 shop-api pods unavailable for 2m (pod-failure)
+    provingground.dev/default-duration-seconds: "120"
+spec:
+  action: pod-failure
+  mode: one
+  duration: 120s
+  selector:
+    namespaces:
+      - shop
+    labelSelectors:
+      app.kubernetes.io/name: shop-api

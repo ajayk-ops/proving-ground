@@ -1,0 +1,51 @@
+# EXPERIMENT: network-delay
+#
+# Hypothesis    Adding 150ms (+/-50ms jitter) of latency on traffic from shop-api to orders-db keeps
+#               the latency SLO: the share of requests slower than 500ms stays below 1% over the
+#               window. 150ms is under the app's 300ms per-attempt dependency timeout, so requests
+#               should slow down but still succeed without tripping the circuit breaker.
+# Steady state  SLI "latency" (service.yaml): fraction of requests slower than 500ms, <= 1%
+#               over the baseline window before injection.
+# Injection     NetworkChaos delay, direction "to", from all shop-api pods to orders-db pods only,
+#               for 3m. DNS, Prometheus scrapes and kubelet probes are not on this path.
+# Blast radius  Egress from shop-api to orders-db in namespace "shop". Reverted when the duration
+#               ends or the resource is deleted.
+# Abort         gameday.sh: 1m latency-SLI error ratio > 5% -> delete this resource. Manual:
+#               kubectl -n shop delete networkchaos shop-api-orders-delay
+apiVersion: chaos-mesh.org/v1alpha1
+kind: NetworkChaos
+metadata:
+  name: shop-api-orders-delay
+  namespace: shop
+  annotations:
+    provingground.dev/experiment: network-delay-orders-db
+    provingground.dev/hypothesis: >-
+      150ms of added latency to orders-db keeps the share of requests slower than 500ms
+      below 1% over the experiment window.
+    provingground.dev/slo: latency
+    provingground.dev/steady-state: slower-than-500ms ratio < 1% over 5m
+    provingground.dev/max-error-ratio: "0.01"
+    provingground.dev/abort-error-ratio: "0.05"
+    provingground.dev/injected: add 150ms +/-50ms latency from shop-api to orders-db for 3m
+    provingground.dev/default-duration-seconds: "180"
+spec:
+  action: delay
+  mode: all
+  selector:
+    namespaces:
+      - shop
+    labelSelectors:
+      app.kubernetes.io/name: shop-api
+  direction: to
+  target:
+    mode: all
+    selector:
+      namespaces:
+        - shop
+      labelSelectors:
+        app.kubernetes.io/name: orders-db
+  delay:
+    latency: 150ms
+    jitter: 50ms
+    correlation: "25"
+  duration: 180s

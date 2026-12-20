@@ -1,0 +1,94 @@
+# GAME DAY WORKFLOW: three faults in sequence with a recovery pause between them.
+#
+# Hypothesis    shop-api survives, one at a time and with full recovery in between: loss of one pod,
+#               150ms of added dependency latency, and CPU saturation of one pod, with the availability
+#               error ratio below 0.1% and the latency SLI above 99% across the whole run.
+# Steady state  Same SLIs as the individual experiments in this directory; verify them first with
+#               scripts/gameday.sh (baseline check) before starting a workflow.
+# Blast radius  Never more than one fault active at once; at most 1 of 3 shop-api pods affected, or the
+#               shop-api -> orders-db path. Namespace "shop" only. Total runtime about 8 minutes.
+# Abort         Manual: kubectl -n shop delete workflow shop-api-gameday   (Chaos Mesh then removes
+#               the child chaos resources). The Workflow has no automatic metric-based abort; for
+#               that use scripts/gameday.sh, which polls Prometheus and stops the experiment itself.
+#
+# Written against the chaos-mesh.org/v1alpha1 Workflow CRD of Chaos Mesh v2.7.2 and checked against
+# that CRD's schema offline; it has not been run on a cluster.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: Workflow
+metadata:
+  name: shop-api-gameday
+  namespace: shop
+  annotations:
+    provingground.dev/experiment: gameday-sequence-checkout
+    provingground.dev/hypothesis: >-
+      Pod loss, dependency latency and CPU saturation, applied one at a time, each keep the
+      availability error ratio below 0.1% and the latency SLI above 99%.
+spec:
+  entry: gameday
+  templates:
+    - name: gameday
+      templateType: Serial
+      deadline: 10m
+      children:
+        - kill-one-pod
+        - recover-1
+        - delay-orders-db
+        - recover-2
+        - stress-one-pod
+    - name: kill-one-pod
+      templateType: PodChaos
+      deadline: 1m
+      podChaos:
+        action: pod-kill
+        mode: one
+        gracePeriod: 0
+        selector:
+          namespaces:
+            - shop
+          labelSelectors:
+            app.kubernetes.io/name: shop-api
+    - name: recover-1
+      templateType: Suspend
+      deadline: 60s
+    - name: delay-orders-db
+      templateType: NetworkChaos
+      deadline: 2m
+      networkChaos:
+        action: delay
+        mode: all
+        selector:
+          namespaces:
+            - shop
+          labelSelectors:
+            app.kubernetes.io/name: shop-api
+        direction: to
+        target:
+          mode: all
+          selector:
+            namespaces:
+              - shop
+            labelSelectors:
+              app.kubernetes.io/name: orders-db
+        delay:
+          latency: 150ms
+          jitter: 50ms
+          correlation: "25"
+        duration: 2m
+    - name: recover-2
+      templateType: Suspend
+      deadline: 60s
+    - name: stress-one-pod
+      templateType: StressChaos
+      deadline: 2m
+      stressChaos:
+        mode: one
+        selector:
+          namespaces:
+            - shop
+          labelSelectors:
+            app.kubernetes.io/name: shop-api
+        stressors:
+          cpu:
+            workers: 2
+            load: 80
+        duration: 2m

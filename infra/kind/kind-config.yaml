@@ -1,0 +1,23 @@
+# 1 control plane + 3 workers; each worker carries a topology.kubernetes.io/zone label so the
+# Deployment's zone topologySpreadConstraints behave as they would across three availability zones.
+# These are *simulated* AZs: all nodes are containers on one Docker host, so this proves scheduling
+# and failover logic, not real zone isolation.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: proving-ground
+nodes:
+  - role: control-plane
+    # Pinned node image: default for kind v0.33.0, digest read from that release's source. Bump kind and this together.
+    image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+  - role: worker
+    image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+    labels:
+      topology.kubernetes.io/zone: zone-a
+  - role: worker
+    image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+    labels:
+      topology.kubernetes.io/zone: zone-b
+  - role: worker
+    image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+    labels:
+      topology.kubernetes.io/zone: zone-c

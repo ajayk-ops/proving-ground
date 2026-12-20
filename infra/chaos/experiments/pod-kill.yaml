@@ -1,0 +1,50 @@
+# EXPERIMENT: pod-kill
+#
+# Hypothesis    Killing one of the three shop-api pods every 30 seconds for the experiment window
+#               does not breach the availability SLO: the error ratio measured over the whole window
+#               stays below 0.1% (burn rate < 1x), because readiness gating, three replicas spread
+#               across zones and the PDB keep two pods serving at all times.
+# Steady state  SLI "availability" (service.yaml): 5xx / total requests, measured by Prometheus,
+#               verified as <= 0.1% over the baseline window BEFORE injection. The run refuses to
+#               start otherwise.
+# Injection     chaos-mesh Schedule: PodChaos pod-kill, mode "one", every 30s. Kills with
+#               gracePeriod 0 (SIGKILL), i.e. a crash, not a graceful rollout: the drain logic in
+#               the app is deliberately NOT exercised here.
+# Blast radius  At most 1 of 3 shop-api pods at a time, namespace "shop" only. Nothing else is
+#               selected; orders-db and monitoring are untouched.
+# Abort         scripts/gameday.sh deletes this Schedule immediately if the 1m error ratio exceeds
+#               5% (50x the budget burn). Deleting the Schedule is also the manual stop button:
+#               kubectl -n shop delete schedule shop-api-pod-kill
+# What it can falsify  Connections already routed to a killed pod fail until endpoint removal
+#               propagates, so a small error burst per kill is expected. Whether the total stays
+#               under 0.1% is exactly what this measures.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: Schedule
+metadata:
+  name: shop-api-pod-kill
+  namespace: shop
+  annotations:
+    provingground.dev/experiment: pod-kill-checkout
+    provingground.dev/hypothesis: >-
+      Killing 1 of 3 shop-api pods every 30s keeps the availability error ratio below 0.1%
+      over the experiment window.
+    provingground.dev/slo: availability
+    provingground.dev/steady-state: error ratio < 0.1% over 5m
+    provingground.dev/max-error-ratio: "0.001"
+    provingground.dev/abort-error-ratio: "0.05"
+    provingground.dev/injected: kill 1 of 3 shop-api pods every 30s (SIGKILL)
+    provingground.dev/default-duration-seconds: "180"
+spec:
+  schedule: "@every 30s"
+  type: PodChaos
+  concurrencyPolicy: Forbid
+  historyLimit: 5
+  podChaos:
+    action: pod-kill
+    mode: one
+    gracePeriod: 0
+    selector:
+      namespaces:
+        - shop
+      labelSelectors:
+        app.kubernetes.io/name: shop-api

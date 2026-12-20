@@ -1,0 +1,61 @@
+{
+  "experiment": "pod-kill-checkout",
+  "service": "shop-api",
+  "synthetic": true,
+  "hypothesis": "Killing 1 of 3 shop-api pods every 30s keeps the availability error ratio below 0.1% over the experiment window.",
+  "steady_state": {
+    "slo": "availability",
+    "threshold": "error ratio < 0.1% over 5m"
+  },
+  "started": "2026-01-15T14:02:00Z",
+  "ended": "2026-01-15T14:05:00Z",
+  "injected": "kill 1 of 3 shop-api pods every 30s (SIGKILL) for 3m",
+  "observations": [
+    {"time": "2026-01-15T14:01:00Z", "event": "steady state confirmed: availability error ratio 0.0"},
+    {"time": "2026-01-15T14:02:00Z", "event": "fault injected: pod-kill (abort if 1m ratio > 0.05)"},
+    {"time": "2026-01-15T14:02:30Z", "event": "first pod killed; 1m error ratio 0.0042"},
+    {"time": "2026-01-15T14:02:42Z", "event": "replacement pod Ready; 3/3 pods serving"},
+    {"time": "2026-01-15T14:04:30Z", "event": "sixth pod killed; 1m error ratio 0.0035"},
+    {"time": "2026-01-15T14:05:00Z", "event": "fault removed after 180s"},
+    {"time": "2026-01-15T14:06:00Z", "event": "after cooldown, 60s availability error ratio is 0.0"}
+  ],
+  "outcome": "hypothesis_refuted",
+  "impact": {
+    "peak_error_ratio": 0.0042,
+    "duration_minutes": 3.0,
+    "slo_budget_consumed_pct": 0.022
+  },
+  "findings": [
+    "availability error ratio over the experiment window was 0.31% against the 0.10% hypothesis threshold.",
+    "Errors cluster in the seconds after each kill: requests already routed to the killed pod fail until endpoint removal propagates. SIGKILL (gracePeriod 0) bypasses the app's SIGTERM drain, so this is the crash case the drain logic cannot help with.",
+    "Redundancy held: the two surviving pods stayed Ready and the replacement was Ready about 12s after each kill; the zone spread kept the replacement on a different node.",
+    "No SLO alert fired. A 3.1x burn for 3 minutes is below every page threshold (14.4x/1h, 6x/6h), which is the intended behaviour: those alerts are for sustained burn.",
+    "Estimated 0.022% of the 30d error budget consumed, assuming traffic stays representative."
+  ],
+  "follow_ups": [
+    {
+      "id": "AI-1",
+      "type": "mitigate",
+      "summary": "Retry connection-reset failures at the caller or ingress for POST /checkout; the order write is idempotent on cart_id, so retrying is safe.",
+      "owner_role": "platform-team",
+      "due": "2026-02-01",
+      "priority": "P1"
+    },
+    {
+      "id": "AI-2",
+      "type": "detect",
+      "summary": "Add a per-pod panel for connection resets so crash-induced errors are visible separately from application 5xx.",
+      "owner_role": "sre-team",
+      "due": "2026-02-15",
+      "priority": "P2"
+    },
+    {
+      "id": "AI-3",
+      "type": "process",
+      "summary": "Decide whether the availability SLO should explicitly budget for the expected error burst per node loss, and re-run this experiment after the retry change lands.",
+      "owner_role": "service-owner",
+      "due": "2026-03-01",
+      "priority": "P2"
+    }
+  ]
+}

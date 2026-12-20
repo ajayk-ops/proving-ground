@@ -1,0 +1,5 @@
+# Inherit repo-wide rules; relax only what tests legitimately need (the root glob is anchored at the repo root).
+extend = "../pyproject.toml"
+
+[lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "S603", "S607"]

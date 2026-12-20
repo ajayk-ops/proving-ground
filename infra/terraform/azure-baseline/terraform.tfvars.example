@@ -1,0 +1,14 @@
+# Copy to terraform.tfvars (git-ignored) and edit. All values are fictional.
+name_prefix         = "shopapi"
+environment         = "dev"
+location            = "eastus2"
+cost_center         = "cc-4821"
+owner               = "team-checkout"
+tier                = 1
+data_classification = "confidential"
+
+# Documentation range (RFC 5737): replace with your real egress ranges.
+allowed_ip_ranges = ["203.0.113.0/24"]
+
+# Optional: register a VM with Azure Chaos Studio (creates an experiment definition, does not run it).
+# chaos_target_vm_id = "/subscriptions/<subscription-id>/resourceGroups/<rg>/providers/Microsoft.Compute/virtualMachines/<vm>"

@@ -1,0 +1,105 @@
+# Stand-in for the orders database, only for the kind demo. It runs the same image as shop-api
+# (python -m shop_api.stub), so Chaos Mesh NetworkChaos has a real network hop to degrade.
+# Not part of the assessed `after` manifests: in production this dependency is a managed database.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: orders-db
+  namespace: shop
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orders-db
+  namespace: shop
+  labels:
+    app.kubernetes.io/name: orders-db
+    app.kubernetes.io/part-of: checkout
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: orders-db
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: orders-db
+        app.kubernetes.io/part-of: checkout
+    spec:
+      serviceAccountName: orders-db
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: orders-db
+          image: ghcr.io/example-corp/shop-api:1.4.2
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "shop_api.stub"]
+          ports:
+            - name: http
+              containerPort: 8080
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 2
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: orders-db
+  namespace: shop
+  labels:
+    app.kubernetes.io/name: orders-db
+spec:
+  selector:
+    app.kubernetes.io/name: orders-db
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+# The `after` manifests deny all traffic in the namespace by default; this lets shop-api (and only
+# shop-api) reach the stub.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: orders-db-allow-shop-api
+  namespace: shop
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: orders-db
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: shop-api
+      ports:
+        - protocol: TCP
+          port: 8080

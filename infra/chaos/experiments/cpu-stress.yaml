@@ -1,0 +1,42 @@
+# EXPERIMENT: cpu-stress
+#
+# Hypothesis    Saturating CPU on one shop-api pod (2 workers at 80% load) does not breach the latency
+#               SLO: the share of requests slower than 500ms stays below 1% over the window, because
+#               the Service spreads load over the other two replicas and the 500m CPU limit throttles
+#               the noisy pod rather than starving its neighbours.
+# Steady state  SLI "latency": slower-than-500ms ratio <= 1% over the baseline window before injection.
+# Injection     StressChaos cpu stressor (workers 2, load 80) on one shop-api pod for 3m. The stress
+#               process runs inside the target container's cgroup, so it competes with the app under
+#               the same limit.
+# Blast radius  1 of 3 shop-api pods, namespace "shop". Reverted when the duration ends or the
+#               resource is deleted.
+# Abort         gameday.sh: 1m latency-SLI error ratio > 5% -> delete this resource. Manual:
+#               kubectl -n shop delete stresschaos shop-api-cpu-stress
+apiVersion: chaos-mesh.org/v1alpha1
+kind: StressChaos
+metadata:
+  name: shop-api-cpu-stress
+  namespace: shop
+  annotations:
+    provingground.dev/experiment: cpu-stress-checkout
+    provingground.dev/hypothesis: >-
+      CPU saturation on 1 of 3 shop-api pods keeps the share of requests slower than 500ms
+      below 1% over the experiment window.
+    provingground.dev/slo: latency
+    provingground.dev/steady-state: slower-than-500ms ratio < 1% over 5m
+    provingground.dev/max-error-ratio: "0.01"
+    provingground.dev/abort-error-ratio: "0.05"
+    provingground.dev/injected: 2 CPU stress workers at 80% load on 1 of 3 shop-api pods for 3m
+    provingground.dev/default-duration-seconds: "180"
+spec:
+  mode: one
+  selector:
+    namespaces:
+      - shop
+    labelSelectors:
+      app.kubernetes.io/name: shop-api
+  stressors:
+    cpu:
+      workers: 2
+      load: 80
+  duration: 180s

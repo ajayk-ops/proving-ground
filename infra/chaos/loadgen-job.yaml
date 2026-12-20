@@ -1,0 +1,59 @@
+# One-shot load generator Job, applied by scripts/gameday.sh. The two quoted __PLACEHOLDERS__ are replaced
+# with validated integers via sed before `kubectl apply`. The script comes from the loadgen-script
+# ConfigMap (created by scripts/demo-kind.sh from scripts/loadgen.py), so no extra image is built.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: loadgen
+  namespace: loadgen
+  labels:
+    app.kubernetes.io/name: loadgen
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 900
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: loadgen
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: loadgen
+          image: ghcr.io/example-corp/shop-api:1.4.2
+          imagePullPolicy: IfNotPresent
+          command: ["python", "/scripts/loadgen.py"]
+          args:
+            - "--url"
+            - "http://shop-api.shop.svc.cluster.local/checkout"
+            - "--rps"
+            - "__RPS__"
+            - "--duration"
+            - "__DURATION_SECONDS__"
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: script
+              mountPath: /scripts
+              readOnly: true
+      volumes:
+        - name: script
+          configMap:
+            name: loadgen-script

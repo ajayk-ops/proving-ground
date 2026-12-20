@@ -1,0 +1,3 @@
+# Let shellcheck follow `. lib.sh` relative to each script, so plain `shellcheck scripts/*.sh` is clean.
+source-path=SCRIPTDIR
+external-sources=true

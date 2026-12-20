@@ -1,0 +1,44 @@
+# Namespace for the in-cluster load generator. The label is what the shop-api NetworkPolicy allows
+# (see examples/shop-api/after/k8s/networkpolicy.yaml): callers opt in by namespace label.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: loadgen
+  labels:
+    access.example-corp.io/shop-api: allowed
+    pod-security.kubernetes.io/enforce: restricted
+---
+# The load generator only needs to resolve DNS and reach shop-api; nothing may call into it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: loadgen-egress-to-shop-api
+  namespace: loadgen
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: shop
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: shop-api
+      ports:
+        - protocol: TCP
+          port: 8080
