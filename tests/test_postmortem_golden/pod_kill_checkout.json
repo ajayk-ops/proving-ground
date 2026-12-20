@@ -1,0 +1,28 @@
+{
+  "synthetic": true,
+  "experiment": "pod-kill-checkout",
+  "service": "shop-api",
+  "hypothesis": "Killing one of three shop-api pods every 30s for 5m keeps the availability error ratio below 0.1%.",
+  "steady_state": {"slo": "availability", "threshold": "error ratio < 0.1% over 5m"},
+  "started": "2026-01-15T14:02:00Z",
+  "ended": "2026-01-15T14:12:00Z",
+  "injected": "kill 1 of 3 shop-api pods every 30s for 5m",
+  "observations": [
+    {"time": "2026-01-15T14:02:30Z", "event": "first pod killed"},
+    {"time": "2026-01-15T14:03:10Z", "event": "checkout error ratio rose above 0.1%"},
+    {"time": "2026-01-15T14:04:00Z", "event": "HighErrorRatio alert fired"},
+    {"time": "2026-01-15T14:07:00Z", "event": "fault injection stopped"},
+    {"time": "2026-01-15T14:09:30Z", "event": "error ratio back below 0.1%"}
+  ],
+  "outcome": "hypothesis_refuted",
+  "impact": {"peak_error_ratio": 0.004, "duration_minutes": 3, "slo_budget_consumed_pct": 1.8},
+  "findings": [
+    "The readiness probe admitted traffic to restarted pods before the orders-db connection pool was warm.",
+    "No PodDisruptionBudget limited how many pods could be disrupted at once."
+  ],
+  "follow_ups": [
+    {"id": "AI-1", "type": "prevent", "summary": "Add a PodDisruptionBudget (minAvailable 2) for shop-api", "owner_role": "platform-team", "due": "2026-02-01", "priority": "P1"},
+    {"id": "AI-2", "type": "detect", "summary": "Alert on connection-pool saturation before the error ratio rises", "owner_role": "sre-team", "due": "2026-02-15", "priority": "P2"},
+    {"id": "AI-3", "type": "process", "summary": "Re-run pod-kill-checkout after AI-1 and AI-2 and attach the result", "owner_role": "checkout-team", "due": "2026-02-22", "priority": "P2"}
+  ]
+}
