@@ -296,3 +296,14 @@ def test_scorecard_layout_guards_against_clipping() -> None:
     assert ".c-find{min-width:20rem;overflow-wrap:anywhere}" in html
     assert "max-width:640px" in html  # stacked cards instead of a cut-off table
     assert html.count('class="tablewrap"') == 2  # findings and inventory both scroll, not clip
+
+
+def test_sarif_rule_tags_are_unique() -> None:
+    """GitHub code scanning rejects a SARIF file whose rule tags repeat (schema: uniqueItems)."""
+    rules = to_sarif(assess(str(GOLD)), "")["runs"][0]["tool"]["driver"]["rules"]
+    assert rules
+    for rule in rules:
+        tags = rule["properties"]["tags"]
+        assert len(tags) == len(set(tags)), rule["id"]
+    security_rule = next(r for r in rules if r["id"].startswith("K8S-SEC"))
+    assert "security" in security_rule["properties"]["tags"]

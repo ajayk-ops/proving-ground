@@ -44,9 +44,9 @@ def _rule_descriptor(finding: dict[str, Any]) -> dict[str, Any]:
     help_md = f"**Why it matters.** {finding['rationale']}\n\n**Fix.** {finding['remediation']}"
     if refs:
         help_md += "\n\n" + "\n".join(f"- {r}" for r in refs)
+    # SARIF tags must be unique (GitHub rejects the upload otherwise). The security pillar's own
+    # name already is the "security" tag, so it must not be added a second time.
     tags = [finding["pillar"], "resilience"]
-    if finding["pillar"] == "security":
-        tags.append("security")
     descriptor: dict[str, Any] = {
         "id": finding["rule_id"],
         "name": finding["rule_id"].replace("-", ""),

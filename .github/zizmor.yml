@@ -1,6 +1,10 @@
 # zizmor configuration (security.yml `zizmor` job; also runnable locally:
 #   zizmor --offline --config .github/zizmor.yml .)
 rules:
+  # zizmor 1.33 suggests the new `$/` self-repository syntax for `uses: ./`. The classic form is
+  # valid and is what the dogfooding step in ci.yml uses; revisit when `$/` is widely supported.
+  self-repository:
+    disable: true
   unpinned-uses:
     config:
       policies:

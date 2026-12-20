@@ -309,7 +309,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          zizmor --config .github/zizmor.yml --format sarif --min-severity low . > zizmor.sarif
+          # Explicit targets, not `.`: the repo carries deliberately insecure sample workflows
+          # (examples/*/before, evals/injection, test fixtures) that must not be audited as real ones.
+          zizmor --config .github/zizmor.yml --format sarif --min-severity low \
+            .github/workflows action.yml .github/dependabot.yml > zizmor.sarif
           # SARIF mode exits 0; gate explicitly on the number of results instead.
           python3 - zizmor.sarif <<'PY'
           import json, sys
@@ -385,10 +388,25 @@ jobs:
 
       # Auditing the lock files audits what users get (runtime.txt) and what CI itself executes. Uses the
       # PyPI JSON API; pip is not invoked (--disable-pip), and every pin must carry a hash.
+      #
+      # Reviewed exceptions, ci-checkov.txt only (docs/security/security-posture.md has the reasoning and
+      # the 2027-03-20 re-review date): Checkov hard-pins asteval==1.0.6 (fixed upstream in 1.0.9), and
+      # no fixed release exists for orjson 3.13.0 or ecdsa 0.19.2. All three run only inside the isolated
+      # Checkov CI job, on an ephemeral runner with a read-only token, and never ship to users.
+      # Every other lock must be clean, and any new advisory in this lock still fails the job.
       - name: Audit locked dependencies
         run: |
+          checkov_exceptions=(
+            --ignore-vuln PYSEC-2026-3807 --ignore-vuln GHSA-9w56-46f6-3qhx
+            --ignore-vuln PYSEC-2026-1325
+            --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404
+            --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406
+          )
           for lock in runtime ci-tools ci-checkov ci-zizmor; do
+            extra=()
+            if [ "${lock}" = "ci-checkov" ]; then extra=("${checkov_exceptions[@]}"); fi
             echo "::group::pip-audit ${lock}.txt"
-            pip-audit --strict --disable-pip --require-hashes -r ".github/requirements/${lock}.txt"
+            pip-audit --strict --disable-pip --require-hashes ${extra[@]+"${extra[@]}"} \
+              -r ".github/requirements/${lock}.txt"
             echo "::endgroup::"
           done

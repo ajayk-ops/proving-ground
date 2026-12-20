@@ -22,15 +22,30 @@ Run locally on 2026-12-19, with the same commands the workflows use unless state
 | `tests/test_workflows.py` (policy checker, mutation tests, lock-file and config invariants, gate script) | 57 tests, passing |
 | `.github/scripts/check_workflows.py` over all workflows and `action.yml` | 0 violations |
 | actionlint 1.7.12 + shellcheck on the workflows | clean (after fixes) |
-| zizmor 1.33.1, offline, auditor persona | no findings; 1 reviewed inline ignore. Online audits not run |
+| zizmor 1.33.1, offline, auditor persona, over `.github/workflows`, `action.yml`, `.github/dependabot.yml` | no findings; 1 reviewed inline ignore and the `self-repository` audit disabled in `.github/zizmor.yml` (see its comment). Online audits ran on GitHub; first push was red until the sample workflows were excluded from the scan |
 | gitleaks 8.30.1 over the working tree | 0 findings; allowlist canary behaves as designed |
 | Hash-locked installs (`--require-hashes`) for `ci-tools` and `ci-checkov` | succeeded, `pip check` clean, **Python 3.13 only** |
-| pip-audit on `runtime.txt` and `ci-tools.txt` | no known vulnerabilities (the other two locks were not audited) |
+| pip-audit on all four locks | clean on `runtime`, `ci-tools`, `ci-zizmor`; `ci-checkov` carries 7 reviewed exceptions (below) |
 | Reproducible build | two builds, identical SHA-256 for wheel and sdist (with a stub README) |
 | CycloneDX SBOM | generated and validated against its schema |
 | Checkov 3.4.14 with `.github/checkov.yaml` | clean except `CKV2_K8S_6` on `infra/chaos/loadgen-job.yaml`; a NetworkPolicy was added afterwards and Checkov has **not been re-run since**; 9 checks skipped with reasons (below) |
 | Trivy 0.70.0 (config, secrets) | infra config clean at HIGH/CRITICAL; `examples/after` has 1 MEDIUM (`KSV-0125`, untrusted registry; that scan is report-only). **Vulnerability scanning was not run** (database host unreachable from the build environment) |
 | Prompt-injection corpus, hook and MCP-confinement tests | passing locally |
+
+## Reviewed vulnerability exceptions (re-review by 2027-03-20)
+
+`security.yml` runs pip-audit with `--strict` on every lock file. The first push failed it on
+`ci-checkov.txt`. Nothing here is a runtime dependency of `pgctl`; `runtime.txt` is clean.
+
+| Package | Advisories | Why it cannot be fixed by bumping | Exposure |
+| ------- | ---------- | --------------------------------- | -------- |
+| asteval 1.0.6 | PYSEC-2026-3807, GHSA-9w56-46f6-3qhx (fixed in 1.0.9) | Checkov 3.4.15, the latest release, hard-pins `asteval==1.0.6` | Needs attacker-controlled expressions given to asteval's interpreter. Checkov uses it for its own policy expressions, in an ephemeral CI job with a read-only token |
+| orjson 3.13.0 | PYSEC-2026-4403 to 4406 (memory-safety bugs on crafted input) | 3.13.0 is the newest release and no fixed version exists | Checkov parses repository JSON with it. Same isolation as above; a fork PR is the only untrusted input path |
+| ecdsa 0.19.2 | PYSEC-2026-1325 (Minerva timing attack; upstream will not fix) | no fix will be released | The attack needs signing operations against a secret key, which this job never performs |
+
+The exceptions are listed by advisory id in the `pip-audit` step of `security.yml`, so any *new*
+advisory in `ci-checkov.txt` still fails the job. Drop an exception when Checkov releases a version
+that no longer pins the package, or replace Checkov in CI if none appears.
 
 ## What is defended
 
