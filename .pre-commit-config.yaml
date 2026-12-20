@@ -1,0 +1,50 @@
+# Local guard rails that mirror CI so problems are caught before a push.
+#   pip install pre-commit && pre-commit install
+# Revs are pinned to full commit SHAs (the `# frozen:` comment records the tag they resolve to,
+# verified with `git ls-remote`), for the same reason CI pins actions: tags can be moved.
+minimum_pre_commit_version: "3.5.0"
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c # frozen: v6.0.0
+    hooks:
+      - id: check-yaml
+        args: [--allow-multiple-documents]
+        # Helm templates contain Go-template syntax that is not YAML until rendered.
+        exclude: ^infra/.*/templates/
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+        # Markdown uses trailing double-space for hard line breaks.
+        args: [--markdown-linebreak-ext=md]
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: [--maxkb=512]
+      - id: detect-private-key
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: 38633d9dcfcefeec97cfd6ca7d3466f08dd696d4 # frozen: v0.17.7
+    hooks:
+      - id: ruff-check
+      - id: ruff-format
+
+  - repo: https://github.com/adrienverge/yamllint
+    rev: cba56bcde1fdd01c1deb3f945e69764c291a6530 # frozen: v1.38.0
+    hooks:
+      - id: yamllint
+        args: [--config-file, .yamllint.yaml]
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e # frozen: v8.30.1
+    hooks:
+      - id: gitleaks
+        args: [--config, .gitleaks.toml]
+
+  - repo: local
+    hooks:
+      # Enforces the CI hardening policy (SHA-pinned actions, least-privilege tokens, no
+      # expression injection) locally, using the same script CI runs.
+      - id: workflow-policy
+        name: workflow security policy
+        entry: python .github/scripts/check_workflows.py
+        language: system
+        files: ^(\.github/(workflows|scripts)/|action\.yml$)
+        pass_filenames: false

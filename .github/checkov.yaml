@@ -1,0 +1,57 @@
+# Checkov configuration (security.yml `checkov` job; reproduce locally with
+#   checkov --config-file .github/checkov.yaml
+# using the hash-locked install described in docs/security/ci-hardening.md).
+framework:
+  - terraform
+  - kubernetes
+  - dockerfile
+  - github_actions
+directory:
+  - infra
+  - apps/shop-api
+  - examples/shop-api/after
+  - .github/workflows
+# 'before' is the intentionally insecure half of the demo (it exists so the gate can be shown to
+# FAIL). Scanning it here would turn the repo's own positive control into a permanently red check.
+# The pgctl gate in ci.yml is what asserts 'before' is detected.
+skip-path:
+  - examples/shop-api/before
+  # pgctl's own service.yaml (apiVersion provingground.dev/v1, kind: Service) shares a `kind` with a
+  # Kubernetes Service, so Checkov mis-parses it as one and reports "default namespace". False positive.
+  - examples/shop-api/after/service\.yaml$
+# Accepted, documented gaps (docs/security/security-posture.md, examples/shop-api/after/GAPS.md #1):
+#   CKV_K8S_43  image should use a digest: the 'after' example pins by tag ON PURPOSE (gap #1) and the
+#               local kind stack uses tags for readability; digest pinning needs a registry this repo
+#               does not have.
+#   CKV_K8S_15  imagePullPolicy Always: images are side-loaded into kind and must not be re-pulled.
+# Terraform baseline (infra/terraform/azure-baseline): a zero-cost reference module (ADR-008). Its README
+# states the decision: public endpoints stay on behind a deny-by-default firewall, private endpoints are
+# not modelled (examples/shop-api/after/GAPS.md). Skipped here, each one a real gap listed in
+# docs/security/security-posture.md, not a false positive:
+#   CKV_AZURE_59, CKV_AZURE_189   public network access enabled (storage account, Key Vault), firewall = deny
+#   CKV2_AZURE_33, CKV2_AZURE_32  no private endpoint for storage / Key Vault (cost)
+#   CKV2_AZURE_1                  Microsoft-managed keys, not customer-managed keys (needs a key + identity)
+#   CKV_AZURE_33, CKV2_AZURE_21   no queue / blob-read diagnostic logging (needs a Log Analytics workspace)
+# These are global to the run: they apply to every Azure resource in the scanned directories, so a new
+# Terraform module inherits the exceptions. Prefer an inline `#checkov:skip=ID:reason` in the .tf file
+# where the owner of that file can add it; then delete the line here.
+# Everything else stays enforced. A new exception needs a line here with its reason.
+skip-check:
+  - CKV_K8S_43
+  - CKV_K8S_15
+  - CKV_AZURE_59
+  - CKV_AZURE_189
+  - CKV2_AZURE_33
+  - CKV2_AZURE_32
+  - CKV2_AZURE_1
+  - CKV_AZURE_33
+  - CKV2_AZURE_21
+output:
+  - cli
+  - sarif
+output-file-path: checkov-results
+compact: true
+quiet: true
+# Do not phone home: no policy-metadata download from the vendor API, no platform upload.
+skip-download: true
+soft-fail: false

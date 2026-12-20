@@ -1,0 +1,278 @@
+# Continuous integration: lint -> test matrix -> reproducible build -> resilience gate.
+#
+# Status: configured, runs on first push. Locally exercised before commit: ruff, yamllint,
+# check_workflows.py, actionlint 1.7.12, zizmor 1.33.1 and the hash-locked installs. The jobs
+# themselves have not run on GitHub yet.
+#
+# The last job is the point of the repository: the same gate that `pgctl` offers to users is run
+# against this repo's two demo services, and CI asserts BOTH directions. The hardened 'after' example
+# must pass, and the intentionally broken 'before' example must FAIL. A gate that cannot be shown to
+# fail is not evidence of anything.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+cache-mode: none
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    name: Lint (ruff, yamllint, actionlint, workflow policy)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install tooling (hash-locked)
+        run: python -m pip install --disable-pip-version-check --require-hashes --no-deps -r .github/requirements/ci-tools.txt
+
+      - name: ruff check
+        run: ruff check --output-format=github .
+
+      - name: ruff format
+        run: ruff format --check .
+
+      - name: yamllint
+        run: yamllint --config-file .yamllint.yaml --format github .
+
+      # Repo-specific security policy for workflows: SHA pins, permissions, no expression injection...
+      - name: Workflow security policy
+        run: python .github/scripts/check_workflows.py
+
+      # shellcheck ships on GitHub-hosted Ubuntu runners; the game-day and demo scripts are operator-facing shell.
+      - name: shellcheck scripts
+        run: shellcheck -x --severity=warning scripts/*.sh
+
+      # actionlint is a Go binary, so it is fetched from its release page and verified against a checksum
+      # committed here instead of being trusted blindly. `cache-mode` is newer than actionlint 1.7.12,
+      # hence the narrowly-scoped ignore.
+      - name: actionlint (checksum-verified binary)
+        env:
+          ACTIONLINT_VERSION: "1.7.12"
+          ACTIONLINT_SHA256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+        run: |
+          set -euo pipefail
+          archive="${RUNNER_TEMP}/actionlint.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 --output "${archive}" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "${ACTIONLINT_SHA256}  ${archive}" | sha256sum --check --strict -
+          tar -xzf "${archive}" -C "${RUNNER_TEMP}" actionlint
+          "${RUNNER_TEMP}/actionlint" -ignore 'unexpected key "cache-mode"' -color
+
+  test:
+    name: Test (Python ${{ matrix.python }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python ${{ matrix.python }}
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Install tooling and pgctl
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check --require-hashes --no-deps -r .github/requirements/ci-tools.txt
+          python -m pip install --disable-pip-version-check --no-deps --no-build-isolation -e .
+
+      # No coverage threshold is enforced yet: a number picked before it was measured would be decoration.
+      # Add --cov-fail-under once the first runs establish the baseline.
+      - name: pytest with coverage
+        run: pytest --cov=pgctl --cov-report=term-missing --cov-report=xml:coverage.xml
+
+      # The shop-api app and the infra scripts carry their own test suites (see `make test`).
+      - name: App and script tests
+        run: |
+          set -euo pipefail
+          pytest apps/shop-api/tests
+          pytest scripts/tests
+
+      - name: Coverage summary
+        if: ${{ !cancelled() }}
+        run: coverage report --format=markdown >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Upload coverage report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-py${{ matrix.python }}
+          path: coverage.xml
+          if-no-files-found: warn
+          retention-days: 14
+
+  build:
+    name: Build wheel and sdist (reproducibility check)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install build tooling (hash-locked)
+        run: python -m pip install --disable-pip-version-check --require-hashes --no-deps -r .github/requirements/ci-tools.txt
+
+      # Two builds with a fixed SOURCE_DATE_EPOCH must be byte-identical. If they ever differ, something
+      # non-deterministic (timestamps, ordering, absolute paths) leaked into the artifact.
+      - name: Build twice and compare digests
+        run: |
+          set -euo pipefail
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          export SOURCE_DATE_EPOCH
+          python -m build --no-isolation --outdir "${RUNNER_TEMP}/build-a" .
+          python -m build --no-isolation --outdir "${RUNNER_TEMP}/build-b" .
+          (cd "${RUNNER_TEMP}/build-a" && sha256sum -- * ) | tee "${RUNNER_TEMP}/a.sums"
+          (cd "${RUNNER_TEMP}/build-b" && sha256sum -- * ) > "${RUNNER_TEMP}/b.sums"
+          diff -u "${RUNNER_TEMP}/a.sums" "${RUNNER_TEMP}/b.sums"
+          mkdir -p dist
+          cp -- "${RUNNER_TEMP}"/build-a/* dist/
+
+      # Install the built wheel into a clean environment with hash-verified runtime deps, the way a user
+      # would, and run it. Catches missing package data (e.g. rules/*.yaml not shipped in the wheel).
+      - name: Smoke-test the wheel in a clean environment
+        run: |
+          set -euo pipefail
+          python -m venv "${RUNNER_TEMP}/smoke"
+          "${RUNNER_TEMP}/smoke/bin/python" -m pip install --disable-pip-version-check --require-hashes -r .github/requirements/runtime.txt
+          "${RUNNER_TEMP}/smoke/bin/python" -m pip install --disable-pip-version-check --no-deps dist/*.whl
+          "${RUNNER_TEMP}/smoke/bin/pgctl" version
+          "${RUNNER_TEMP}/smoke/bin/pgctl" rules list > /dev/null
+
+      - name: Upload distributions
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  resilience-gate:
+    name: Resilience gate (must pass 'after', must fail 'before')
+    needs: [lint, test, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write # upload the SARIF produced by the gate to code scanning
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install tooling and pgctl
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check --require-hashes --no-deps -r .github/requirements/ci-tools.txt
+          python -m pip install --disable-pip-version-check --no-deps --no-build-isolation -e .
+
+      # Thresholds live in the Makefile (GATE_ARGS) so `make gate-demo` locally and CI can never disagree.
+      - name: Gate PASSES on the hardened 'after' example
+        run: make assess-after
+
+      # Positive control. The Makefile target inverts pgctl's status for this one example: it succeeds only
+      # when pgctl exits 1 (gate failed) and fails if the gate unexpectedly passes (0) or errors (2+), so a
+      # crash cannot masquerade as the expected failure.
+      - name: Gate FAILS on the intentionally broken 'before' example
+        run: make assess-before
+
+      - name: Build the scorecard
+        run: make report
+
+      # Dogfood the published composite action against the same example with the same thresholds as
+      # GATE_ARGS in the Makefile. This exercises action.yml end to end: input validation, summary table,
+      # artifact upload, SARIF and the exit-code contract.
+      - name: Run the Resilience Gate action
+        id: gate
+        uses: ./
+        with:
+          path: examples/shop-api/after
+          service-file: examples/shop-api/after/service.yaml
+          fail-under: "70"
+          fail-on: high
+          min-coverage: "60"
+          sarif-output: out/gate/pgctl.sarif
+          artifact-name: resilience-gate-action
+
+      - name: Upload scorecard and reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: resilience-gate-reports
+          path: out/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload SARIF to code scanning
+        if: >-
+          ${{ !cancelled()
+          && github.event.pull_request.head.repo.fork != true
+          && github.actor != 'dependabot[bot]'
+          && hashFiles('out/gate/pgctl.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: out/gate/pgctl.sarif
+          category: pgctl-resilience-gate

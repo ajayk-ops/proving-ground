@@ -1,0 +1,33 @@
+# gitleaks configuration (CI: security.yml `gitleaks` job; local: pre-commit hook).
+#
+# Policy: start from the full upstream ruleset and allow only what is demonstrably synthetic.
+# An allowlist entry here is a claim that "this string is not a credential"; keep each one
+# narrow (path AND marker) so a real secret pasted into a fixture directory is still caught.
+title = "proving-ground gitleaks config"
+
+[extend]
+useDefault = true
+
+# Synthetic fixtures. The 'before' example and the engine tests intentionally contain
+# insecure-looking material (hard-coded passwords, wide-open policies) because detecting it
+# is the product. Both conditions must hold so that:
+#   - a real secret in a fixture directory (no marker) is still reported, and
+#   - a marker string pasted into production code (wrong path) does not hide anything.
+# Convention for authors of fixtures: include the literal text `synthetic-not-a-secret` on the
+# same line (a trailing comment or part of the value) and never use a real provider key format.
+#
+# `targetRules` is load-bearing: without it, gitleaks treats a global allowlist's `paths` as an
+# unconditional file skip and silently ignores the AND condition (verified empirically against
+# gitleaks 8.30.1 with throwaway fixtures: path-only allow hid an unmarked secret).
+[[allowlists]]
+description = "Intentionally insecure demo and test fixtures carrying the synthetic marker"
+condition = "AND"
+targetRules = ["generic-api-key", "hashicorp-tf-password"]
+paths = [
+  '''^examples/shop-api/before/''',
+  '''^tests/fixtures/''',
+]
+regexTarget = "line"
+regexes = [
+  '''(?i)synthetic[-_ ]not[-_ ]a[-_ ]secret''',
+]

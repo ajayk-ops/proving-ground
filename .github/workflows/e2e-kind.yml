@@ -1,0 +1,88 @@
+# End-to-end chaos run on a throwaway kind cluster: deploy the hardened 'after' example, inject one
+# fault, collect the experiment result JSON.
+#
+# ===========================================================================================
+# STATUS: NOT EXECUTED YET. This workflow has never run. It will run for the first time after
+# the repository is pushed to GitHub. Do not assume it passes: the first run is expected to need
+# adjustments (cluster timing, image loading, artifact paths). It is deliberately NOT part of the
+# required checks and never runs on pull requests.
+# ===========================================================================================
+#
+# Everything the job does is delegated to `make e2e` so the same command reproduces a run locally
+# (requires docker, kind, kubectl). This file only provisions tools and collects evidence.
+name: e2e-kind
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 5 * * 1"
+
+permissions: {}
+
+cache-mode: none
+
+concurrency:
+  group: e2e-kind-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: kind chaos experiment
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install pgctl (hash-locked tooling)
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check --require-hashes --no-deps -r .github/requirements/ci-tools.txt
+          python -m pip install --disable-pip-version-check --no-deps --no-build-isolation -e .
+
+      - name: Install Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v3.22.2
+          checksum-policy: required
+
+      # install_only: `make e2e` owns cluster creation (its kind config, node image and names), so the
+      # action must not create a second cluster.
+      - name: Install kind and kubectl
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          version: v0.33.0
+          install_only: true
+
+      - name: Run end-to-end chaos experiment
+        run: make e2e
+
+      - name: Collect cluster logs on failure
+        if: ${{ failure() }}
+        run: kind export logs "${RUNNER_TEMP}/kind-logs" || true
+
+      # `make e2e` writes the experiment result to out/gameday/pod-kill.json; all of out/ is kept as evidence.
+      - name: Upload chaos result and reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-kind-results
+          path: |
+            out/
+            ${{ runner.temp }}/kind-logs/
+          if-no-files-found: warn
+          retention-days: 14

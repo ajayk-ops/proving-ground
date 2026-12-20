@@ -1,0 +1,394 @@
+# Security scanning. Every job is independent so one flaky scanner cannot hide the others.
+#
+# Status: configured, runs on first push. Nothing here has been executed on GitHub yet; the
+# pieces that can run offline (config parsing, gitleaks allowlist, hash-locked installs,
+# pip-audit, zizmor, checkov config) were exercised locally and are listed in
+# docs/security/controls-matrix.md.
+#
+# Design rules shared by all workflows in this repo (enforced by .github/scripts/check_workflows.py):
+#   * third-party actions pinned to a full commit SHA, tag kept in a trailing comment
+#   * token is `permissions: {}` at the top; each job asks for exactly what it needs
+#   * `persist-credentials: false` on every checkout; no pull_request_target; no long-lived secrets
+#   * `cache-mode: none`: this repo never uses the Actions cache, so a poisoned cache cannot reach it
+#   * harden-runner first in every job (audit mode; see docs/security/ci-hardening.md for the
+#     path to `block`)
+name: security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Weekly, so advisories published after the last push still surface (off the :00 minute).
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+# GitHub Actions cache is never used here; "none" removes cache read/write from the attack surface.
+# (Key added to GitHub Actions in Sept 2026; actionlint <= 1.7.12 does not know it yet.)
+cache-mode: none
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write # upload results to code scanning
+      actions: read # needed by CodeQL on private repositories to read workflow run metadata
+    strategy:
+      fail-fast: false
+      matrix:
+        # `actions` analyses the workflows themselves (injection, unpinned refs, excessive permissions).
+        language: [python, actions]
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          category: "/language:${{ matrix.language }}"
+
+  gitleaks:
+    name: gitleaks (full history)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Check out repository (full history)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The binary is run directly instead of through gitleaks-action: no third-party action code
+      # executes, the licence key the action wants for organisations is not needed, and the
+      # tarball is verified against a checksum committed to this file (taken from the release's
+      # own gitleaks_8.30.1_checksums.txt; a changed release asset fails the job).
+      - name: Install gitleaks (checksum-verified)
+        env:
+          GITLEAKS_VERSION: "8.30.1"
+          GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+        run: |
+          set -euo pipefail
+          archive="${RUNNER_TEMP}/gitleaks.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 --output "${archive}" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  ${archive}" | sha256sum --check --strict -
+          mkdir -p "${RUNNER_TEMP}/bin"
+          tar -xzf "${archive}" -C "${RUNNER_TEMP}/bin" gitleaks
+          echo "${RUNNER_TEMP}/bin" >> "${GITHUB_PATH}"
+
+      # Canary: proves the allowlist in .gitleaks.toml has not quietly become a blanket exemption
+      # (a marked fixture must pass, an unmarked one must still be detected).
+      - name: Allowlist canary
+        run: bash .github/scripts/gitleaks_canary.sh .gitleaks.toml
+
+      - name: Scan full git history
+        run: |
+          gitleaks git --config .gitleaks.toml --no-banner --redact \
+            --report-format sarif --report-path gitleaks.sarif --exit-code 1 .
+
+      - name: Upload gitleaks report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gitleaks-sarif
+          path: gitleaks.sarif
+          if-no-files-found: ignore
+          retention-days: 14
+
+  trivy:
+    name: Trivy (fs + config)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write # upload SARIF to code scanning
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Pinned action SHA + explicit Trivy version. In March 2026 trivy-action tags were force-pushed to
+      # malicious commits (GHSA-69fq-xp46-6x23); a SHA pin is exactly the control that blunts that.
+      # `cache: false` because the Trivy action would otherwise restore a DB cache through actions/cache.
+      - name: Trivy filesystem scan (vulnerabilities, secrets, misconfiguration)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.70.0
+          cache: "false"
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          # The 'before' example is intentionally insecure: it exists so the gate can be shown to fail.
+          # Its detection is asserted by the resilience-gate job in ci.yml, which is the real control.
+          skip-dirs: examples/shop-api/before
+          trivyignores: .github/trivy/.trivyignore.yaml
+          format: sarif
+          output: trivy-fs.sarif
+          limit-severities-for-sarif: "true"
+          exit-code: "1"
+
+      - name: Upload Trivy fs SARIF
+        if: >-
+          ${{ !cancelled()
+          && github.event.pull_request.head.repo.fork != true
+          && github.actor != 'dependabot[bot]'
+          && hashFiles('trivy-fs.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: trivy-fs.sarif
+          category: trivy-fs
+
+      - name: Trivy config scan of infra/ (gating)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.70.0
+          cache: "false"
+          scan-type: config
+          scan-ref: infra
+          severity: HIGH,CRITICAL
+          trivyignores: .github/trivy/.trivyignore.yaml
+          format: sarif
+          output: trivy-config-infra.sarif
+          limit-severities-for-sarif: "true"
+          exit-code: "1"
+
+      - name: Upload Trivy infra SARIF
+        if: >-
+          ${{ !cancelled()
+          && github.event.pull_request.head.repo.fork != true
+          && github.actor != 'dependabot[bot]'
+          && hashFiles('trivy-config-infra.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: trivy-config-infra.sarif
+          category: trivy-config-infra
+
+      # examples/ is report-only on purpose. 'before' is skipped (intentionally broken). 'after' keeps a
+      # few real, documented gaps (README "honest demo" principle), so failing the build on them would
+      # force us to hide the gaps. The pgctl gate in ci.yml is what governs the examples.
+      - name: Trivy config scan of examples/ (report-only)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.70.0
+          cache: "false"
+          scan-type: config
+          scan-ref: examples
+          skip-dirs: examples/shop-api/before
+          severity: MEDIUM,HIGH,CRITICAL
+          format: sarif
+          output: trivy-config-examples.sarif
+          limit-severities-for-sarif: "true"
+          exit-code: "0"
+
+      - name: Upload Trivy examples SARIF
+        if: >-
+          ${{ !cancelled()
+          && github.event.pull_request.head.repo.fork != true
+          && github.actor != 'dependabot[bot]'
+          && hashFiles('trivy-config-examples.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: trivy-config-examples.sarif
+          category: trivy-config-examples
+
+  checkov:
+    name: Checkov (terraform, kubernetes, dockerfile, github_actions)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write # upload SARIF to code scanning
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      # Checkov from PyPI, installed from a hash-locked file in its own virtualenv, instead of
+      # bridgecrewio/checkov-action: that action runs a container referenced by a mutable tag, so a SHA
+      # pin of the action would not pin the code that actually executes.
+      - name: Install Checkov (hash-locked)
+        run: |
+          set -euo pipefail
+          python -m venv "${RUNNER_TEMP}/checkov-venv"
+          "${RUNNER_TEMP}/checkov-venv/bin/python" -m pip install --disable-pip-version-check \
+            --require-hashes --no-deps -r .github/requirements/ci-checkov.txt
+          echo "${RUNNER_TEMP}/checkov-venv/bin" >> "${GITHUB_PATH}"
+
+      - name: Run Checkov
+        run: checkov --config-file .github/checkov.yaml
+
+      - name: Upload Checkov SARIF
+        if: >-
+          ${{ !cancelled()
+          && github.event.pull_request.head.repo.fork != true
+          && github.actor != 'dependabot[bot]'
+          && hashFiles('checkov-results/results_sarif.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: checkov-results/results_sarif.sarif
+          category: checkov
+
+  zizmor:
+    name: zizmor (workflow static analysis)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write # upload SARIF to code scanning
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install zizmor (hash-locked)
+        run: python -m pip install --disable-pip-version-check --require-hashes --no-deps -r .github/requirements/ci-zizmor.txt
+
+      # The token lets zizmor's online audits (impostor commits, ref/version mismatch, known-vulnerable
+      # actions) query the GitHub API; it is the job's read-only GITHUB_TOKEN.
+      - name: Audit workflows, composite action, dependabot and pre-commit config
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          zizmor --config .github/zizmor.yml --format sarif --min-severity low . > zizmor.sarif
+          # SARIF mode exits 0; gate explicitly on the number of results instead.
+          python3 - zizmor.sarif <<'PY'
+          import json, sys
+          results = [r for run in json.load(open(sys.argv[1]))["runs"] for r in run.get("results", [])]
+          for r in results:
+              loc = r["locations"][0]["physicalLocation"]
+              print(f'{r["ruleId"]}: {loc["artifactLocation"]["uri"]}:{loc["region"]["startLine"]}: {r["message"]["text"]}')
+          print(f"{len(results)} finding(s)")
+          sys.exit(1 if results else 0)
+          PY
+
+      - name: Upload zizmor SARIF
+        if: >-
+          ${{ !cancelled()
+          && github.event.pull_request.head.repo.fork != true
+          && github.actor != 'dependabot[bot]'
+          && hashFiles('zizmor.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: zizmor.sarif
+          category: zizmor
+
+  dependency-review:
+    name: Dependency review (PRs)
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Needs the dependency graph enabled (default on public repositories). No PR comment is posted, so
+      # no `pull-requests: write` is requested; the result is the check status and job summary.
+      - name: Review dependency changes
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          comment-summary-in-pr: never
+
+  pip-audit:
+    name: pip-audit (runtime + CI tool locks)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install pip-audit (hash-locked)
+        run: python -m pip install --disable-pip-version-check --require-hashes --no-deps -r .github/requirements/ci-tools.txt
+
+      # Auditing the lock files audits what users get (runtime.txt) and what CI itself executes. Uses the
+      # PyPI JSON API; pip is not invoked (--disable-pip), and every pin must carry a hash.
+      - name: Audit locked dependencies
+        run: |
+          for lock in runtime ci-tools ci-checkov ci-zizmor; do
+            echo "::group::pip-audit ${lock}.txt"
+            pip-audit --strict --disable-pip --require-hashes -r ".github/requirements/${lock}.txt"
+            echo "::endgroup::"
+          done

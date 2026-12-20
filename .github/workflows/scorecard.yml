@@ -1,0 +1,70 @@
+# OpenSSF Scorecard: scores this repository's own supply-chain hygiene and publishes the result
+# (public badge + API). Kept in its own workflow because publishing results imposes restrictions on
+# the whole file (README of ossf/scorecard-action, "Workflow Restrictions"): no top-level `env` or
+# `defaults`, no `run` steps in the scorecard job, only a short list of approved actions in it, and
+# `id-token: write` only on that job.
+#
+# Status: configured, runs on first push to main. Publishing only works for a public repository on its
+# default branch; on a private fork the job still runs but the result is not published.
+name: scorecard
+
+on:
+  # Re-evaluate when branch protection settings change (default branch only).
+  branch_protection_rule:
+  schedule:
+    - cron: "41 3 * * 2"
+  push:
+    branches: [main]
+
+permissions: {}
+
+cache-mode: none
+
+concurrency:
+  group: scorecard-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analysis:
+    name: Scorecard analysis
+    if: ${{ github.event.repository.default_branch == github.ref_name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      security-events: write # upload SARIF to code scanning
+      id-token: write # sign the published result (required by publish_results)
+      contents: read
+      actions: read # lets Scorecard inspect workflow runs (Token-Permissions, CI-Tests checks)
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run Scorecard
+        uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          publish_results: true
+
+      - name: Upload Scorecard SARIF artifact
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scorecard-sarif
+          path: results.sarif
+          if-no-files-found: ignore
+          retention-days: 5
+
+      - name: Upload Scorecard to code scanning
+        if: ${{ !cancelled() }}
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: results.sarif
+          category: scorecard

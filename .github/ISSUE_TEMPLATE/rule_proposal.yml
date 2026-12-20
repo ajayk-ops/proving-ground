@@ -1,0 +1,44 @@
+name: Rule proposal
+description: Suggest a new resilience, reliability or security rule.
+labels: [rule]
+body:
+  - type: input
+    id: title
+    attributes:
+      label: Rule title
+      placeholder: Deployments set resource limits on every container
+    validations:
+      required: true
+  - type: dropdown
+    id: pillar
+    attributes:
+      label: Pillar
+      options: [operational_excellence, reliability, security, performance, cost]
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Suggested severity
+      options: [critical, high, medium, low]
+    validations:
+      required: true
+  - type: textarea
+    id: rationale
+    attributes:
+      label: Why does it matter?
+      description: The failure it prevents. A public incident, postmortem or vendor guidance is ideal.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: What file and field is the evidence?
+      description: Kind (Kubernetes, Terraform plan, Prometheus rules, workflow, Dockerfile, service.yaml) and the dotted path.
+    validations:
+      required: true
+  - type: textarea
+    id: references
+    attributes:
+      label: Public references
+      description: Links to public documentation only.

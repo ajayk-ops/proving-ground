@@ -1,0 +1,17 @@
+# Code owners are requested for review automatically. Combined with a branch ruleset that requires
+# "review from Code Owners", this makes the files that define the project's trust boundary
+# impossible to change without the maintainer's approval.
+*                       @ajayk-ops
+
+# Anything that can run code with a token, or that defines what "secure" means.
+/.github/               @ajayk-ops
+/action.yml             @ajayk-ops
+/.gitleaks.toml         @ajayk-ops
+/.pre-commit-config.yaml @ajayk-ops
+/SECURITY.md            @ajayk-ops
+/docs/security/         @ajayk-ops
+
+# The rule pack decides pass/fail; the Claude layer's hooks decide what an agent may do.
+/src/pgctl/rules/       @ajayk-ops
+/.claude/               @ajayk-ops
+/plugins/               @ajayk-ops

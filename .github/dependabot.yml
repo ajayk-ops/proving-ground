@@ -1,0 +1,79 @@
+# Dependabot version updates. Weekly and grouped so a week of upstream churn is one reviewable PR per
+# ecosystem, not a notification flood. `cooldown` skips brand-new releases for a few days: most
+# malicious or broken releases are yanked or fixed within that window (the same 7-day rule this repo
+# applied when it chose the pinned SHAs and lock files in the first place).
+#
+# Security updates are separate and immediate (Settings -> Code security -> Dependabot security updates).
+version: 2
+
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+    labels: [dependencies, ci]
+    commit-message:
+      prefix: "ci"
+
+  - package-ecosystem: pip
+    directories:
+      - /.github/requirements
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    groups:
+      ci-tooling:
+        patterns: ["*"]
+    labels: [dependencies, ci]
+    commit-message:
+      prefix: "build"
+
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    groups:
+      python:
+        patterns: ["*"]
+    labels: [dependencies]
+    commit-message:
+      prefix: "build"
+
+  - package-ecosystem: docker
+    directory: /apps/shop-api
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    groups:
+      docker:
+        patterns: ["*"]
+    labels: [dependencies, docker]
+    commit-message:
+      prefix: "build"
+
+  - package-ecosystem: terraform
+    directory: /infra/terraform/azure-baseline
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    groups:
+      terraform:
+        patterns: ["*"]
+    labels: [dependencies, terraform]
+    commit-message:
+      prefix: "build"

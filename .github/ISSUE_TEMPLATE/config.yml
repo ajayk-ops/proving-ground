@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability (private)
+    url: https://github.com/ajayk-ops/proving-ground/security/advisories/new
+    about: Do not file security problems as public issues. Use private vulnerability reporting.
+  - name: Ask a question or share an idea
+    url: https://github.com/ajayk-ops/proving-ground/discussions
+    about: Open-ended questions are better in Discussions than in the issue tracker.

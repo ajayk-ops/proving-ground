@@ -1,0 +1,230 @@
+name: Resilience Gate
+description: >-
+  Assess a repository's resilience evidence with pgctl, write a score table to the job summary, upload
+  the report, SARIF and scorecard as artifacts, and fail the job when the gate (score, severity or
+  coverage threshold) is not met. Deterministic: no LLM and no network access beyond installing pgctl.
+author: Proving Ground
+branding:
+  icon: shield
+  color: green
+
+# Security notes (see docs/security/ci-hardening.md):
+#   * Inputs reach shell only through `env:` and are quoted; `${{ inputs.* }}` is never interpolated
+#     into a `run:` script (enforced by .github/scripts/check_workflows.py).
+#   * The report is derived from the repository under test, i.e. untrusted. Console output is wrapped in
+#     ::stop-commands:: so scanned text cannot emit workflow commands, and the summary/outputs are
+#     written by a script that escapes Markdown and whitelists output values.
+#   * pgctl is installed from this action's own checkout (`github.action_path`), into a throwaway
+#     virtualenv, so the action never changes the caller's PATH or Python environment.
+#   * The only network access is pip fetching PyYAML (and the build backend) from PyPI. Pin the action
+#     itself to a commit SHA in the calling workflow.
+inputs:
+  path:
+    description: Directory or file to assess (passed to `pgctl assess`).
+    required: false
+    default: "."
+  service-file:
+    description: Path to service.yaml when it is not discoverable under `path`.
+    required: false
+    default: ""
+  fail-under:
+    description: Fail the gate when the overall score is below this number (0-100). Empty means no score gate.
+    required: false
+    default: ""
+  fail-on:
+    description: Fail the gate when any failing finding has at least this severity (critical, high or medium). Empty means no severity gate.
+    required: false
+    default: ""
+  min-coverage:
+    description: Fail the gate when evidence coverage is below this percentage (0-100). Empty means no coverage gate.
+    required: false
+    default: ""
+  sarif-output:
+    description: Where to write SARIF (relative to the workspace, or absolute). Empty disables SARIF.
+    required: false
+    default: resilience-gate.sarif
+  comment:
+    description: >-
+      Post (and keep updated) a summary comment on the pull request. Needs `pull-requests: write` in the
+      calling job; on fork pull requests the token is read-only, so the comment is skipped with a warning.
+    required: false
+    default: "false"
+  github-token:
+    description: Token used only for the optional pull-request comment.
+    required: false
+    default: ${{ github.token }}
+  artifact-name:
+    description: Name of the uploaded artifact. Must be unique per job when the action runs in a matrix.
+    required: false
+    default: resilience-gate
+
+outputs:
+  score:
+    description: Overall score (0-100), empty if no report was produced.
+    value: ${{ steps.summarize.outputs.score }}
+  grade:
+    description: Letter grade (A-F) or N/A when coverage is too low to grade.
+    value: ${{ steps.summarize.outputs.grade }}
+  coverage:
+    description: Evidence coverage as a percentage.
+    value: ${{ steps.summarize.outputs.coverage }}
+  exit-code:
+    description: Exit status of `pgctl assess` (0 pass, 1 gate failed, 2 usage or input error).
+    value: ${{ steps.assess.outputs.exit-code }}
+  report-path:
+    description: Directory containing report.json, scorecard.html and the other generated files.
+    value: ${{ steps.assess.outputs.report-dir }}
+  sarif-path:
+    description: Absolute path of the SARIF file, empty if SARIF was disabled.
+    value: ${{ steps.assess.outputs.sarif-path }}
+
+runs:
+  using: composite
+  steps:
+    - name: Validate inputs
+      shell: bash
+      env:
+        INPUT_FAIL_UNDER: ${{ inputs.fail-under }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_MIN_COVERAGE: ${{ inputs.min-coverage }}
+        INPUT_COMMENT: ${{ inputs.comment }}
+        INPUT_ARTIFACT_NAME: ${{ inputs.artifact-name }}
+      run: |
+        set -euo pipefail
+        fail() { echo "::error title=Resilience Gate::$1"; exit 2; }
+        number='^[0-9]+([.][0-9]+)?$'
+        [[ -z "${INPUT_FAIL_UNDER}" || "${INPUT_FAIL_UNDER}" =~ ${number} ]] || fail "fail-under must be a number"
+        [[ -z "${INPUT_MIN_COVERAGE}" || "${INPUT_MIN_COVERAGE}" =~ ${number} ]] || fail "min-coverage must be a number"
+        case "${INPUT_FAIL_ON}" in "" | critical | high | medium) ;; *) fail "fail-on must be critical, high or medium" ;; esac
+        case "${INPUT_COMMENT}" in true | false) ;; *) fail "comment must be true or false" ;; esac
+        [[ "${INPUT_ARTIFACT_NAME}" =~ ^[A-Za-z0-9._-]+$ ]] || fail "artifact-name may only contain letters, digits, '.', '-' and '_'"
+        python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' || fail "Python 3.11 or newer is required on the runner"
+
+    - name: Install pgctl from this action's checkout
+      id: install
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        venv="${RUNNER_TEMP}/resilience-gate-venv"
+        python3 -m venv "${venv}"
+        "${venv}/bin/python" -m pip install --disable-pip-version-check --quiet "${ACTION_PATH}"
+        echo "pgctl=${venv}/bin/pgctl" >> "${GITHUB_OUTPUT}"
+
+    - name: Assess
+      id: assess
+      shell: bash
+      env:
+        PGCTL: ${{ steps.install.outputs.pgctl }}
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_SERVICE_FILE: ${{ inputs.service-file }}
+        INPUT_FAIL_UNDER: ${{ inputs.fail-under }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_MIN_COVERAGE: ${{ inputs.min-coverage }}
+        INPUT_SARIF_OUTPUT: ${{ inputs.sarif-output }}
+      run: |
+        set -uo pipefail
+        out="${RUNNER_TEMP}/resilience-gate"
+        mkdir -p "${out}"
+
+        args=(assess --out "${out}")
+        if [[ -n "${INPUT_SERVICE_FILE}" ]]; then args+=(--service "${INPUT_SERVICE_FILE}"); fi
+        if [[ -n "${INPUT_FAIL_UNDER}" ]]; then args+=(--fail-under "${INPUT_FAIL_UNDER}"); fi
+        if [[ -n "${INPUT_FAIL_ON}" ]]; then args+=(--fail-on "${INPUT_FAIL_ON}"); fi
+        if [[ -n "${INPUT_MIN_COVERAGE}" ]]; then args+=(--min-coverage "${INPUT_MIN_COVERAGE}"); fi
+        sarif=""
+        if [[ -n "${INPUT_SARIF_OUTPUT}" ]]; then
+          case "${INPUT_SARIF_OUTPUT}" in
+            /*) sarif="${INPUT_SARIF_OUTPUT}" ;;
+            *) sarif="${PWD}/${INPUT_SARIF_OUTPUT}" ;;
+          esac
+          args+=(--sarif "${sarif}")
+        fi
+
+        # Everything pgctl prints can contain text from the repository under test. Disable workflow
+        # command processing for the duration with a one-time random token.
+        token="$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
+        echo "::stop-commands::${token}"
+        set +e
+        "${PGCTL}" "${args[@]}" -- "${INPUT_PATH}"
+        rc=$?
+        set -e
+        echo "::${token}::"
+
+        {
+          echo "exit-code=${rc}"
+          echo "report-dir=${out}"
+          echo "sarif-path=${sarif}"
+        } >> "${GITHUB_OUTPUT}"
+
+    - name: Summarize
+      id: summarize
+      if: ${{ !cancelled() }}
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        REPORT_DIR: ${{ steps.assess.outputs.report-dir }}
+        EXIT_CODE: ${{ steps.assess.outputs.exit-code }}
+        INPUT_FAIL_UNDER: ${{ inputs.fail-under }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_MIN_COVERAGE: ${{ inputs.min-coverage }}
+      run: |
+        set -euo pipefail
+        python3 "${ACTION_PATH}/.github/scripts/gate_summary.py" \
+          --report "${REPORT_DIR}/report.json" \
+          --exit-code "${EXIT_CODE:-unknown}" \
+          --fail-under "${INPUT_FAIL_UNDER}" \
+          --fail-on "${INPUT_FAIL_ON}" \
+          --min-coverage "${INPUT_MIN_COVERAGE}" \
+          --markdown "${REPORT_DIR}/summary.md"
+
+    # Sticky comment: found by a hidden marker so reruns update one comment instead of adding new ones.
+    - name: Comment on the pull request
+      if: ${{ !cancelled() && inputs.comment == 'true' && github.event_name == 'pull_request' }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        REPORT_DIR: ${{ steps.assess.outputs.report-dir }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+      run: |
+        set -uo pipefail
+        marker='<!-- pgctl-resilience-gate -->'
+        [[ -f "${REPORT_DIR}/summary.md" ]] || { echo "no summary to post"; exit 0; }
+        body="${RUNNER_TEMP}/resilience-gate-comment.md"
+        { echo "${marker}"; cat "${REPORT_DIR}/summary.md"; } > "${body}"
+        existing="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
+          --jq ".[] | select(.user.login == \"github-actions[bot]\"
+            and (.body | startswith(\"${marker}\"))) | .id" | head -n 1)" || existing=""
+        if [[ -n "${existing}" ]]; then
+          gh api --method PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${existing}" -F "body=@${body}" > /dev/null \
+            || echo "::warning title=Resilience Gate::could not update the PR comment (read-only token?)"
+        else
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" -F "body=@${body}" > /dev/null \
+            || echo "::warning title=Resilience Gate::could not post the PR comment (read-only token?)"
+        fi
+
+    - name: Upload report, scorecard and SARIF
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: |
+          ${{ steps.assess.outputs.report-dir }}
+          ${{ steps.assess.outputs.sarif-path }}
+        if-no-files-found: warn
+        retention-days: 14
+
+    # Last, so the report, summary and artifacts exist even when the gate fails.
+    - name: Enforce the gate
+      if: ${{ !cancelled() }}
+      shell: bash
+      env:
+        EXIT_CODE: ${{ steps.assess.outputs.exit-code }}
+      run: |
+        set -euo pipefail
+        [[ "${EXIT_CODE}" =~ ^[0-9]+$ ]] || { echo "::error title=Resilience Gate::assessment did not complete"; exit 2; }
+        if [[ "${EXIT_CODE}" -ne 0 ]]; then
+          echo "::error title=Resilience Gate::pgctl assess exited with status ${EXIT_CODE} (1 = gate failed, 2 = usage or input error)"
+        fi
+        exit "${EXIT_CODE}"

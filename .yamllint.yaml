@@ -1,0 +1,47 @@
+# yamllint configuration for the whole repository (CI: ci.yml `lint` job, local: pre-commit).
+#
+# Philosophy: syntax and correctness problems are errors (they break tools); style
+# preferences are warnings so a contributor is nudged, not blocked.
+extends: default
+
+ignore: |
+  .git/
+  .venv/
+  venv/
+  out/
+  dist/
+  build/
+  node_modules/
+  .terraform/
+  # Hash-locked requirement files are not YAML, but never feed generated output to a linter.
+  .github/requirements/
+
+rules:
+  # `on:` is a mapping key in GitHub workflows; yamllint's default flags it as a "truthy" value.
+  truthy:
+    allowed-values: ["true", "false"]
+    check-keys: false
+  # Workflows and k8s manifests are often generated from multi-doc streams; do not force `---`.
+  document-start: disable
+  line-length:
+    max: 140
+    level: warning
+    allow-non-breakable-words: true
+    allow-non-breakable-inline-mappings: true
+  comments:
+    min-spaces-from-content: 1
+    level: warning
+  comments-indentation:
+    level: warning
+  braces:
+    max-spaces-inside: 1
+  brackets:
+    max-spaces-inside: 1
+  indentation:
+    spaces: consistent
+    indent-sequences: consistent
+    check-multi-line-strings: false
+  empty-lines:
+    max: 2
+  # Duplicate keys silently drop data in most YAML loaders: always an error.
+  key-duplicates: enable

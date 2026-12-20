@@ -1,0 +1,12 @@
+# Trivy suppressions. Empty on purpose: a suppression is a claim that a finding is acceptable, so each
+# one must carry an `id`, a `statement` saying why, an `expired_at` date so it is re-reviewed, and the
+# narrowest `paths` that apply. Example shape (do not add entries without all four fields):
+#
+# misconfigurations:
+#   - id: AVD-KSV-0000
+#     paths: ["infra/kind/example.yaml"]
+#     statement: "Why this is acceptable here, and what compensates for it."
+#     expired_at: 2027-06-30
+vulnerabilities: []
+misconfigurations: []
+secrets: []

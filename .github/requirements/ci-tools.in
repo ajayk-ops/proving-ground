@@ -1,0 +1,13 @@
+# Tooling for lint / test / build / audit / SBOM jobs. Compiled (with hashes) into ci-tools.txt.
+# Runtime dependency of the project itself (pyyaml) is included so the job can install
+# the package with --no-deps and still verify every wheel it executes against a hash.
+pyyaml>=6.0
+pytest>=8
+pytest-cov>=5
+ruff>=0.6
+yamllint>=1.35
+build>=1.2
+hatchling>=1.25
+editables>=0.5  # needed by hatchling for `pip install -e . --no-build-isolation`
+pip-audit>=2.7
+cyclonedx-bom>=4
