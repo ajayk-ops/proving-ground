@@ -5,13 +5,13 @@
 # See examples/shop-api/after/GAPS.md.
 
 # --- build stage: byte-compile so the runtime filesystem can be read-only -----------------------
-FROM python:3.13.18-slim-bookworm AS build
+FROM python:3.15.2-slim-bookworm AS build
 WORKDIR /src
 COPY shop_api/ shop_api/
 RUN python -m compileall -q shop_api
 
 # --- runtime stage --------------------------------------------------------------------------------
-FROM python:3.13.18-slim-bookworm AS runtime
+FROM python:3.15.2-slim-bookworm AS runtime
 
 ARG BUILD_VERSION=1.4.2
 ARG BUILD_COMMIT=unknown
