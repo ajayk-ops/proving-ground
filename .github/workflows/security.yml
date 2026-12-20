@@ -158,7 +158,9 @@ jobs:
           ignore-unfixed: true
           # The 'before' example is intentionally insecure: it exists so the gate can be shown to fail.
           # Its detection is asserted by the resilience-gate job in ci.yml, which is the real control.
-          skip-dirs: examples/shop-api/before
+          # Deliberately insecure sample inputs: the engine's test fixtures and the eval cases exist so
+          # the rules can be shown to fire. They are not deployable, and each is asserted by tests.
+          skip-dirs: examples/shop-api/before,tests/fixtures,evals
           trivyignores: .github/trivy/.trivyignore.yaml
           format: sarif
           output: trivy-fs.sarif

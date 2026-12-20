@@ -7,6 +7,20 @@
 #     paths: ["infra/kind/example.yaml"]
 #     statement: "Why this is acceptable here, and what compensates for it."
 #     expired_at: 2027-06-30
-vulnerabilities: []
+vulnerabilities:
+  # Checkov (CI tool, never shipped) hard-pins asteval==1.0.6; the fix is in 1.0.9. Reviewed exception,
+  # see docs/security/security-posture.md. Narrow to the one lock file; re-review by the expiry date.
+  - id: CVE-2026-55244
+    paths: [".github/requirements/ci-checkov.txt"]
+    statement: "Checkov pins asteval 1.0.6; used only inside the isolated Checkov CI job."
+    expired_at: 2027-03-20
+  - id: GHSA-89v8-rhwq-hf77
+    paths: [".github/requirements/ci-checkov.txt"]
+    statement: "Checkov pins asteval 1.0.6; used only inside the isolated Checkov CI job."
+    expired_at: 2027-03-20
+  - id: GHSA-9w56-46f6-3qhx
+    paths: [".github/requirements/ci-checkov.txt"]
+    statement: "Checkov pins asteval 1.0.6; used only inside the isolated Checkov CI job."
+    expired_at: 2027-03-20
 misconfigurations: []
 secrets: []
