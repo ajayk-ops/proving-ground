@@ -1,0 +1,305 @@
+# Terraform (azurerm) rules, evaluated over `terraform show -json` plan output.
+# Attribute names follow the azurerm provider; the plan-JSON shape was built from the
+# documented format and has not been exercised against a live `terraform` in this repo's CI.
+rules:
+  - id: TF-SEC-001
+    title: Storage accounts enforce a minimum TLS version of 1.2
+    pillar: security
+    severity: high
+    rationale: >-
+      TLS 1.0 and 1.1 have known protocol weaknesses and are deprecated. Without a minimum version
+      the account accepts clients that negotiate them.
+    remediation: Set min_tls_version = "TLS1_2" on azurerm_storage_account.
+    references:
+      - https://learn.microsoft.com/en-us/azure/storage/common/transport-layer-security-configure-minimum-version
+      - https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/storage_account
+    requires: [terraform]
+    question: >-
+      Provide the Terraform plan JSON (`terraform show -json plan.out`): what min_tls_version do
+      storage accounts set?
+    select: {type: azurerm_storage_account}
+    check: {path: min_tls_version, in: [TLS1_2, TLS1_3]}
+
+  - id: TF-SEC-002
+    title: Storage accounts disallow public blob access
+    pillar: security
+    severity: high
+    rationale: >-
+      Anonymous read access to containers is a leading cause of cloud data exposure. The provider
+      default allows containers to opt in to public access.
+    remediation: Set allow_nested_items_to_be_public = false on azurerm_storage_account.
+    references:
+      - https://learn.microsoft.com/en-us/azure/storage/blobs/anonymous-read-access-prevent
+    requires: [terraform]
+    question: >-
+      Provide the Terraform plan JSON: is allow_nested_items_to_be_public false on every storage
+      account?
+    select: {type: azurerm_storage_account}
+    check: {path: allow_nested_items_to_be_public, equals: false}
+
+  - id: TF-SEC-003
+    title: Storage accounts require HTTPS (secure transfer)
+    pillar: security
+    severity: high
+    rationale: >-
+      Plain HTTP sends data and SAS tokens in clear text. The provider default is secure transfer
+      on, so this rule fails only when it is explicitly disabled.
+    remediation: >-
+      Remove the override or set https_traffic_only_enabled = true (enable_https_traffic_only on
+      azurerm 3.x).
+    references:
+      - https://learn.microsoft.com/en-us/azure/storage/common/storage-require-secure-transfer
+    requires: [terraform]
+    question: >-
+      Provide the Terraform plan JSON: is secure transfer enabled on every storage account?
+    select: {type: azurerm_storage_account}
+    check:
+      all:
+        - {not: {path: https_traffic_only_enabled, equals: false}}
+        - {not: {path: enable_https_traffic_only, equals: false}}
+
+  - id: TF-SEC-004
+    title: Storage account firewalls default to deny
+    pillar: security
+    severity: high
+    rationale: >-
+      With the default action Allow, the data plane is reachable from any network that holds a key
+      or token. Default Deny plus explicit rules shrinks the exposed surface to known networks.
+    remediation: >-
+      Add a network_rules block with default_action = "Deny" (and bypass = ["AzureServices"] if
+      needed), or set public_network_access_enabled = false behind private endpoints.
+    references:
+      - https://learn.microsoft.com/en-us/azure/storage/common/storage-network-security
+    requires: [terraform]
+    question: >-
+      Provide the Terraform plan JSON: what network_rules / public_network_access settings do
+      storage accounts use?
+    select: {type: azurerm_storage_account}
+    check:
+      any:
+        - {path: "network_rules[*].default_action", equals: Deny}
+        - {path: public_network_access_enabled, equals: false}
+
+  - id: TF-SEC-005
+    title: Key Vaults enable purge protection
+    pillar: security
+    severity: high
+    rationale: >-
+      Without purge protection a deleted vault (and its keys) can be permanently purged during the
+      retention window, by a mistake or by an attacker covering their tracks.
+    remediation: Set purge_protection_enabled = true on azurerm_key_vault.
+    references:
+      - https://learn.microsoft.com/en-us/azure/key-vault/general/soft-delete-overview
+    requires: [terraform]
+    question: >-
+      Provide the Terraform plan JSON: is purge_protection_enabled true on every Key Vault?
+    select: {type: azurerm_key_vault}
+    check: {path: purge_protection_enabled, equals: true}
+
+  - id: TF-SEC-006
+    title: Key Vaults use Azure RBAC for data-plane authorisation
+    pillar: security
+    severity: medium
+    rationale: >-
+      Access policies are per-vault and cannot be scoped, audited or governed like Azure RBAC role
+      assignments, which also support conditions and PIM.
+    remediation: >-
+      Set rbac_authorization_enabled = true (enable_rbac_authorization on azurerm 3.x) and grant
+      roles such as Key Vault Secrets User.
+    references:
+      - https://learn.microsoft.com/en-us/azure/key-vault/general/rbac-guide
+    requires: [terraform]
+    question: >-
+      Provide the Terraform plan JSON: do Key Vaults use RBAC authorization?
+    select: {type: azurerm_key_vault}
+    check:
+      any:
+        - {path: rbac_authorization_enabled, equals: true}
+        - {path: enable_rbac_authorization, equals: true}
+
+  - id: TF-REL-001
+    title: Tier 0/1 service data is geo-redundant
+    pillar: reliability
+    severity: high
+    rationale: >-
+      Zone or local redundancy does not survive the loss of a region. A service that declares tier 0
+      or 1 needs a copy in a paired region (GRS, RA-GRS, GZRS or RA-GZRS).
+    remediation: >-
+      Set account_replication_type to GZRS or RAGZRS (or GRS/RAGRS where zones are unavailable), and
+      rehearse the failover (see docs/runbooks).
+    references:
+      - https://learn.microsoft.com/en-us/azure/storage/common/storage-redundancy
+    requires: [terraform, service]
+    question: >-
+      Provide service.yaml (tier) and the Terraform plan JSON: what replication type do tier 0/1
+      storage accounts use?
+    select: {type: azurerm_storage_account}
+    when: {path: "$service.metadata.tier", lte: 1}
+    check: {path: account_replication_type, in: [GRS, RAGRS, GZRS, RAGZRS]}
+
+  - id: TF-REL-002
+    title: Tier 0-2 service data is zone-redundant
+    pillar: reliability
+    severity: medium
+    rationale: >-
+      LRS keeps three copies in a single datacentre; a zone outage takes the data offline. ZRS or
+      GZRS survive the loss of one availability zone.
+    remediation: Set account_replication_type to ZRS, GZRS or RAGZRS.
+    references:
+      - https://learn.microsoft.com/en-us/azure/storage/common/storage-redundancy
+    requires: [terraform, service]
+    question: >-
+      Provide service.yaml (tier) and the Terraform plan JSON: what replication type do tier 0-2
+      storage accounts use?
+    select: {type: azurerm_storage_account}
+    when: {path: "$service.metadata.tier", lte: 2}
+    check: {path: account_replication_type, in: [ZRS, GZRS, RAGZRS]}
+
+  - id: TF-REL-003
+    title: Storage accounts enable blob versioning
+    pillar: reliability
+    severity: medium
+    rationale: >-
+      Versioning keeps prior versions of overwritten blobs, so an application bug or a malicious
+      overwrite can be rolled back instead of being permanent data loss.
+    remediation: Set blob_properties { versioning_enabled = true }.
+    references:
+      - https://learn.microsoft.com/en-us/azure/storage/blobs/versioning-overview
+    requires: [terraform]
+    question: >-
+      Provide the Terraform plan JSON: is blob versioning enabled on storage accounts?
+    select: {type: azurerm_storage_account}
+    check: {path: "blob_properties[*].versioning_enabled", equals: true}
+
+  - id: TF-REL-004
+    title: Storage accounts keep deleted blobs for at least 7 days (soft delete)
+    pillar: reliability
+    severity: medium
+    rationale: >-
+      Soft delete turns an accidental or malicious delete into a recoverable event within the
+      retention window.
+    remediation: >-
+      Add blob_properties { delete_retention_policy { days = 7 } } (or longer for tier 0/1).
+    references:
+      - https://learn.microsoft.com/en-us/azure/storage/blobs/soft-delete-blob-overview
+    requires: [terraform]
+    question: >-
+      Provide the Terraform plan JSON: what blob delete retention do storage accounts configure?
+    select: {type: azurerm_storage_account}
+    check: {path: "blob_properties[*].delete_retention_policy[*].days", gte: 7}
+
+  - id: TF-REL-005
+    title: Confidential data in storage has an immutability policy
+    pillar: reliability
+    severity: low
+    rationale: >-
+      Immutable (WORM) storage prevents modification or deletion for a retention period, which is
+      the strongest protection against ransomware and insider tampering for regulated data.
+    remediation: >-
+      Add an account-level immutability_policy block, or an
+      azurerm_storage_container_immutability_policy on the containers that hold the data (use
+      state Unlocked while testing, Locked once validated).
+    references:
+      - https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview
+    requires: [terraform, service]
+    question: >-
+      Provide service.yaml (dataClassification) and the Terraform plan JSON: is immutable storage
+      configured at account or container level for confidential data?
+    python: immutable_storage
+
+  - id: TF-REL-006
+    title: Key Vaults retain soft-deleted objects for at least 7 days
+    pillar: reliability
+    severity: medium
+    rationale: >-
+      Soft delete lets you recover a deleted vault or key; the retention window bounds how long
+      you have to notice and react.
+    remediation: Set soft_delete_retention_days between 7 and 90 (the provider default is 90).
+    references:
+      - https://learn.microsoft.com/en-us/azure/key-vault/general/soft-delete-overview
+    requires: [terraform]
+    question: >-
+      Provide the Terraform plan JSON: what soft_delete_retention_days do Key Vaults use?
+    select: {type: azurerm_key_vault}
+    check: {path: soft_delete_retention_days, gte: 7, default: 90}
+
+  - id: TF-CST-001
+    title: Taggable resources carry cost-allocation tags
+    pillar: cost
+    severity: medium
+    rationale: >-
+      Azure cost analysis groups by tag. Without team or owner, cost-center and environment tags
+      spend cannot be attributed, budgeted or challenged.
+    remediation: >-
+      Add tags { team = ..., cost-center = ..., env = ... } (owner and environment are accepted
+      aliases); enforce with Azure Policy "Require a tag on resources".
+    references:
+      - https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/tag-resources
+    requires: [terraform]
+    question: >-
+      Provide the Terraform plan JSON: which tags do resources carry?
+    select:
+      type_matches: '^azurerm_(resource_group|storage_account|key_vault|kubernetes_cluster|log_analytics_workspace|virtual_network|application_insights)$'
+    check:
+      all:
+        - any:
+            - {path: tags.team, exists: true}
+            - {path: tags.owner, exists: true}
+        - {path: 'tags["cost-center"]', exists: true}
+        - any:
+            - {path: tags.env, exists: true}
+            - {path: tags.environment, exists: true}
+
+  - id: TF-CST-002
+    title: Log Analytics workspaces set a daily ingestion cap
+    pillar: cost
+    severity: low
+    rationale: >-
+      Ingestion is billed per GB. A runaway logger or an attack that floods logs becomes a surprise
+      invoice without a daily cap (the default, -1, is unlimited).
+    remediation: >-
+      Set daily_quota_gb to a value above normal peak ingestion, and alert when it is reached.
+    references:
+      - https://learn.microsoft.com/en-us/azure/azure-monitor/logs/daily-cap
+    requires: [terraform]
+    question: >-
+      Provide the Terraform plan JSON: what daily_quota_gb do Log Analytics workspaces set?
+    select: {type: azurerm_log_analytics_workspace}
+    check: {path: daily_quota_gb, gt: 0, default: -1}
+
+  - id: TF-OPS-001
+    title: Storage accounts and Key Vaults send diagnostics to a destination
+    pillar: operational_excellence
+    severity: medium
+    rationale: >-
+      Without diagnostic settings there is no audit trail of who read or changed data, and no
+      platform metrics to alert on. You cannot investigate what you did not record.
+    remediation: >-
+      Add an azurerm_monitor_diagnostic_setting targeting the resource with a Log Analytics
+      workspace, storage account or Event Hub destination.
+    references:
+      - https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings
+    requires: [terraform]
+    question: >-
+      Provide the Terraform plan JSON including azurerm_monitor_diagnostic_setting resources: which
+      settings target the storage accounts and Key Vaults?
+    python: diagnostic_settings
+
+  - id: TF-OPS-002
+    title: The plan does not destroy or replace stateful resources
+    pillar: operational_excellence
+    severity: high
+    rationale: >-
+      Deleting or replacing a storage account or Key Vault loses data or keys. In a plan this is
+      usually caused by a renamed resource or a changed immutable argument, and is easy to miss.
+    remediation: >-
+      Use `moved` blocks or `terraform state mv` for renames, add lifecycle { prevent_destroy =
+      true }, and require explicit approval for any plan that deletes stateful resources.
+    references:
+      - https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/storage_account
+      - https://learn.microsoft.com/en-us/azure/well-architected/operational-excellence/
+    requires: [terraform]
+    question: >-
+      Provide the Terraform plan JSON: which actions does the plan take on stateful resources?
+    select: {type: [azurerm_storage_account, azurerm_key_vault], include_deleted: true}
+    check: {not: {path: "$meta.actions", contains: delete}}

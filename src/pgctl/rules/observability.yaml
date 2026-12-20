@@ -1,0 +1,272 @@
+# Prometheus alerting hygiene (OBS) and service.yaml declarations (SVC).
+# The burn-rate rules are deliberately heuristic: they look for the long/short window pair from
+# the SRE Workbook inside one alert expression (a literal range like [1h] or a recording-rule
+# name that ends in 1h). They cannot prove the maths is right; slo.py generates correct rules.
+rules:
+  - id: OBS-001
+    title: A fast-burn page alert uses the 1h and 5m windows together
+    pillar: reliability
+    severity: high
+    rationale: >-
+      Alerting on a single window either pages late (long window) or flaps (short window). The
+      multiwindow multi-burn-rate pattern pages within minutes of a fast budget burn (14.4x) and
+      resets quickly once the burn stops.
+    remediation: >-
+      Add an alert whose expression requires both the 1h and 5m error ratios to exceed 14.4 times
+      the error budget rate (generate it with `pgctl slo gen`).
+    references:
+      - https://sre.google/workbook/alerting-on-slos/
+    requires: [prometheus]
+    question: >-
+      Provide the Prometheus rule files: which alert pages on a fast error-budget burn?
+    select: {kind: PrometheusRule}
+    check:
+      path: "groups[*].rules[*].expr"
+      quantifier: any
+      matches: '(?=.*1h)(?=.*5m)(?=.*>)'
+
+  - id: OBS-002
+    title: A slow-burn page alert uses the 6h and 30m windows together
+    pillar: reliability
+    severity: medium
+    rationale: >-
+      Fast-burn alerts miss a steady leak that still exhausts the budget in days. The 6h/30m pair
+      at 6x burn catches it while it still leaves room to act.
+    remediation: >-
+      Add an alert requiring both the 6h and 30m error ratios to exceed 6 times the budget rate.
+    references:
+      - https://sre.google/workbook/alerting-on-slos/
+    requires: [prometheus]
+    question: >-
+      Provide the Prometheus rule files: which alert covers a slower error-budget burn?
+    select: {kind: PrometheusRule}
+    check:
+      path: "groups[*].rules[*].expr"
+      quantifier: any
+      matches: '(?=.*6h)(?=.*30m)(?=.*>)'
+
+  - id: OBS-003
+    title: A ticket-level burn alert covers the 1d/2h or 3d/6h windows
+    pillar: operational_excellence
+    severity: medium
+    rationale: >-
+      Slow burns of 1x to 3x do not need a page, but they do need a ticket before the monthly
+      budget is gone. Without them the first signal is a missed SLO.
+    remediation: >-
+      Add ticket-severity alerts for 3x burn over 1d/2h and 1x burn over 3d/6h.
+    references:
+      - https://sre.google/workbook/alerting-on-slos/
+    requires: [prometheus]
+    question: >-
+      Provide the Prometheus rule files: which alerts open tickets for slow error-budget burns?
+    select: {kind: PrometheusRule}
+    check:
+      path: "groups[*].rules[*].expr"
+      quantifier: any
+      matches: '(?=.*>)(?:(?=.*1d)(?=.*2h)|(?=.*3d)(?=.*6h))'
+
+  - id: OBS-004
+    title: Every alert links to a runbook
+    pillar: operational_excellence
+    severity: medium
+    rationale: >-
+      The person paged at 3am should not have to reverse-engineer an alert. A runbook link in the
+      alert turns "what is this?" into "do step one".
+    remediation: >-
+      Add annotations.runbook_url pointing at a runbook that states impact, diagnosis and mitigation.
+    references:
+      - https://sre.google/workbook/on-call/
+      - https://prometheus.io/docs/practices/alerting/
+    requires: [prometheus]
+    question: >-
+      Provide the Prometheus rule files: do alerts carry a runbook_url annotation?
+    select: {kind: PrometheusRule}
+    for_each: ["groups[*].rules[*]"]
+    where: {path: alert, exists: true}
+    check: {path: annotations.runbook_url, exists: true}
+
+  - id: OBS-005
+    title: Every alert declares a severity label
+    pillar: operational_excellence
+    severity: medium
+    rationale: >-
+      Alertmanager routes on labels. Without a severity label a page and a ticket are
+      indistinguishable, so everything pages or nothing does.
+    remediation: Add labels.severity (for example page or ticket) to every alert.
+    references:
+      - https://prometheus.io/docs/practices/alerting/
+    requires: [prometheus]
+    question: >-
+      Provide the Prometheus rule files: do alerts carry a severity label?
+    select: {kind: PrometheusRule}
+    for_each: ["groups[*].rules[*]"]
+    where: {path: alert, exists: true}
+    check: {path: labels.severity, exists: true}
+
+  - id: OBS-006
+    title: Alerts damp flapping with a for duration or a two-window condition
+    pillar: reliability
+    severity: low
+    rationale: >-
+      A short for: clause requires the condition to persist, which removes one-scrape blips from
+      the pager without meaningfully delaying a real incident. Exemption: multiwindow
+      multi-burn-rate alerts deliberately omit for: because their short window already requires
+      the burn to be ongoing (SRE Workbook, chapter 5), so adding for: only delays the page. The rule recognises them when expr joins, with and,
+      two different windows of one recording rule (for example slo:sli_error:ratio_rate1h and
+      slo:sli_error:ratio_rate5m). Plain threshold alerts still need for:.
+    remediation: >-
+      Add for: (for example 2m for a fast-burn page, 15m for a ticket), or express the alert as a
+      long-window and short-window burn-rate condition over the same recording rule.
+    references:
+      - https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/
+      - https://sre.google/workbook/alerting-on-slos/
+    requires: [prometheus]
+    question: >-
+      Provide the Prometheus rule files: do alerts set a for duration or use a multiwindow
+      burn-rate condition?
+    python: alert_flap_guard
+
+  - id: OBS-007
+    title: Alerts carry a human-readable summary
+    pillar: operational_excellence
+    severity: low
+    rationale: >-
+      Notifications show annotations, not expressions. A one-line summary lets the responder
+      triage from the notification itself.
+    remediation: Add annotations.summary stating the symptom and affected service.
+    references:
+      - https://prometheus.io/docs/practices/alerting/
+    requires: [prometheus]
+    question: >-
+      Provide the Prometheus rule files: do alerts have a summary annotation?
+    select: {kind: PrometheusRule}
+    for_each: ["groups[*].rules[*]"]
+    where: {path: alert, exists: true}
+    check: {path: annotations.summary, exists: true}
+
+  - id: SVC-001
+    title: The service declares at least one SLO
+    pillar: operational_excellence
+    severity: high
+    rationale: >-
+      Without an SLO there is no definition of "reliable enough", no error budget, and no objective
+      basis to trade features against stability.
+    remediation: >-
+      Declare spec.slos with an objective, window and SLI error-ratio query (start with
+      availability), then generate alerts from it.
+    references:
+      - https://sre.google/workbook/implementing-slos/
+      - https://sre.google/sre-book/service-level-objectives/
+    requires: [service]
+    question: >-
+      Provide service.yaml: which SLOs does the service declare?
+    select: {kind: ServiceSpec}
+    check: {path: "spec.slos[*].name", exists: true}
+
+  - id: SVC-002
+    title: Every SLO links to a runbook
+    pillar: operational_excellence
+    severity: medium
+    rationale: >-
+      An SLO alert without a documented response is a notification, not an operational capability.
+    remediation: Set slos[].runbook to the procedure for responding to a burn of that SLO.
+    references:
+      - https://sre.google/workbook/alerting-on-slos/
+    requires: [service]
+    question: >-
+      Provide service.yaml: does each SLO reference a runbook?
+    select: {kind: ServiceSpec}
+    when: {path: "spec.slos[*].name", exists: true}
+    check: {path: "spec.slos[*].runbook", exists: true}
+
+  - id: SVC-003
+    title: Recovery objectives (RPO and RTO) are declared
+    pillar: reliability
+    severity: medium
+    rationale: >-
+      Backup, replication and failover choices are only right or wrong relative to a recovery
+      point and time objective. Undeclared objectives mean untested, unowned assumptions.
+    remediation: Set spec.recovery.rpoMinutes and spec.recovery.rtoMinutes, then test them.
+    references:
+      - https://learn.microsoft.com/en-us/azure/well-architected/reliability/metrics
+      - https://sre.google/sre-book/embracing-risk/
+    requires: [service]
+    question: >-
+      Provide service.yaml: what RPO and RTO does the service commit to?
+    select: {kind: ServiceSpec}
+    check:
+      all:
+        - {path: spec.recovery.rpoMinutes, exists: true}
+        - {path: spec.recovery.rtoMinutes, exists: true}
+
+  - id: SVC-004
+    title: Dependencies are declared with their criticality
+    pillar: reliability
+    severity: low
+    rationale: >-
+      A service is only as available as its critical dependencies. Declaring them is the first
+      step to checking that the SLO is achievable and that failure modes are tested.
+    remediation: >-
+      List spec.dependencies with name, kind and critical (true when an outage must fail the
+      request).
+    references:
+      - https://sre.google/sre-book/service-best-practices/
+    requires: [service]
+    question: >-
+      Provide service.yaml: which dependencies does the service have, and which are critical?
+    select: {kind: ServiceSpec}
+    check: {path: "spec.dependencies[*].critical", exists: true}
+
+  - id: SVC-005
+    title: The service names an owner and a tier
+    pillar: operational_excellence
+    severity: medium
+    rationale: >-
+      Nobody can be paged, and no criticality-based policy can be applied, for a service without an
+      accountable owner and a tier.
+    remediation: Set metadata.owner (a team) and metadata.tier (0 critical to 3 best effort).
+    references:
+      - https://sre.google/workbook/team-lifecycles/
+    requires: [service]
+    question: >-
+      Provide service.yaml: who owns the service and what tier is it?
+    select: {kind: ServiceSpec}
+    check:
+      all:
+        - {path: metadata.owner, exists: true}
+        - {path: metadata.tier, exists: true}
+
+  - id: SVC-006
+    title: Data classification is declared
+    pillar: security
+    severity: medium
+    rationale: >-
+      Encryption, retention, immutability and access controls should follow the sensitivity of the
+      data. An unclassified service gets whatever the defaults happen to be.
+    remediation: >-
+      Set spec.dataClassification to public, internal, confidential or restricted.
+    references:
+      - https://learn.microsoft.com/en-us/azure/well-architected/security/data-classification
+    requires: [service]
+    question: >-
+      Provide service.yaml: how is the data this service handles classified?
+    select: {kind: ServiceSpec}
+    check: {path: spec.dataClassification, exists: true}
+
+  - id: SVC-007
+    title: An error budget policy is declared and present
+    pillar: operational_excellence
+    severity: medium
+    rationale: >-
+      An error budget only changes behaviour if there is an agreed policy for what happens when it
+      is spent (for example freezing risky releases). Otherwise the SLO is a dashboard.
+    remediation: >-
+      Write the policy (see the SRE Workbook template) and set spec.errorBudgetPolicy to its path
+      relative to the assessed tree.
+    references:
+      - https://sre.google/workbook/error-budget-policy/
+    requires: [service]
+    question: >-
+      Provide service.yaml and the error budget policy document: is there an agreed policy for when
+      the budget is exhausted?
+    python: error_budget_policy

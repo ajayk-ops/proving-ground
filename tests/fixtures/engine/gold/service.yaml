@@ -1,0 +1,16 @@
+apiVersion: provingground.dev/v1
+kind: Service
+metadata: {name: shop-api, owner: team-checkout, tier: 1}
+spec:
+  dataClassification: confidential
+  recovery: {rpoMinutes: 15, rtoMinutes: 60}
+  errorBudgetPolicy: docs/error-budget-policy.md
+  dependencies:
+    - {name: orders-db, kind: database, critical: true}
+  slos:
+    - name: availability
+      objective: 99.9
+      window: 30d
+      sli:
+        errorRatio: 'sum(rate(http_requests_total{service="shop-api",code=~"5.."}[{window}])) / sum(rate(http_requests_total{service="shop-api"}[{window}]))'
+      runbook: docs/runbooks/slo-burn.md

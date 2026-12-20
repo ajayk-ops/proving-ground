@@ -1,0 +1,347 @@
+# Kubernetes pod security, image hygiene and cluster-object hygiene.
+# Reading guide: docs/evidence-model.md (DSL reference). All references are public docs.
+rules:
+  - id: K8S-SEC-001
+    title: Containers run as a non-root user
+    pillar: security
+    severity: high
+    rationale: >-
+      A container that runs as UID 0 turns any application bug or escape into root inside the
+      container, which materially widens the blast radius (Pod Security Standards, Restricted).
+    remediation: >-
+      Set securityContext.runAsNonRoot: true and a numeric runAsUser >= 1000 on the pod or on every
+      container, and make sure the image has a matching non-root user.
+    references:
+      - https://kubernetes.io/docs/concepts/security/pod-security-standards/
+      - https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests (kustomize/helm output): do the containers set
+      runAsNonRoot or a non-zero runAsUser?
+    select: {kind: "@workloads"}
+    for_each: ["$pod.containers[*]", "$pod.initContainers[*]"]
+    check:
+      all:
+        - {not: {path: securityContext.runAsNonRoot, equals: false}}
+        - {not: {path: securityContext.runAsUser, equals: 0}}
+        # The pod-level UID applies unless the container sets its own, so a pod-level root UID
+        # fails even when runAsNonRoot is also set (the kubelet would refuse to start it, but the
+        # manifest is still wrong and should not score as a pass).
+        - not:
+            all:
+              - {path: "$pod.securityContext.runAsUser", equals: 0}
+              - {path: securityContext.runAsUser, absent: true}
+        - any:
+            - {path: securityContext.runAsNonRoot, equals: true}
+            - {path: "$pod.securityContext.runAsNonRoot", equals: true}
+            - {path: securityContext.runAsUser, gte: 1}
+            - {path: "$pod.securityContext.runAsUser", gte: 1}
+
+  - id: K8S-SEC-002
+    title: Containers use a read-only root filesystem
+    pillar: security
+    severity: medium
+    rationale: >-
+      A writable root filesystem lets an attacker drop tools or persist changes. Read-only root
+      forces writes to explicit volumes and makes drift visible.
+    remediation: >-
+      Set securityContext.readOnlyRootFilesystem: true and mount emptyDir volumes for the few paths
+      (for example /tmp) that need to be writable.
+    references:
+      - https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+      - https://cheatsheetseries.owasp.org/cheatsheets/Kubernetes_Security_Cheat_Sheet.html
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests: is readOnlyRootFilesystem set for each container?
+    select: {kind: "@workloads"}
+    for_each: ["$pod.containers[*]", "$pod.initContainers[*]"]
+    check: {path: securityContext.readOnlyRootFilesystem, equals: true}
+
+  - id: K8S-SEC-003
+    title: Containers drop all Linux capabilities
+    pillar: security
+    severity: high
+    rationale: >-
+      Containers inherit a default capability set that most services never need. Dropping ALL and
+      adding back only what is proven necessary is the least-privilege baseline.
+    remediation: >-
+      Set securityContext.capabilities.drop: ["ALL"]; add only specific capabilities such as
+      NET_BIND_SERVICE under capabilities.add, with a comment explaining why.
+    references:
+      - https://kubernetes.io/docs/concepts/security/pod-security-standards/
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests: do the containers drop ALL capabilities?
+    select: {kind: "@workloads"}
+    for_each: ["$pod.containers[*]", "$pod.initContainers[*]"]
+    check: {path: securityContext.capabilities.drop, contains: ALL}
+
+  - id: K8S-SEC-004
+    title: No container runs privileged
+    pillar: security
+    severity: critical
+    rationale: >-
+      A privileged container has nearly all the host's capabilities and device access; it is
+      effectively root on the node and defeats container isolation.
+    remediation: >-
+      Remove securityContext.privileged: true. If a host capability is genuinely required, grant
+      the single capability instead and isolate the workload on a dedicated node pool.
+    references:
+      - https://kubernetes.io/docs/concepts/security/pod-security-standards/
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests: is securityContext.privileged ever set to true?
+    select: {kind: "@workloads"}
+    for_each: ["$pod.containers[*]", "$pod.initContainers[*]"]
+    check: {not: {path: securityContext.privileged, equals: true}}
+
+  - id: K8S-SEC-005
+    title: Containers disallow privilege escalation
+    pillar: security
+    severity: high
+    rationale: >-
+      allowPrivilegeEscalation defaults to true, which lets a process gain more privileges than its
+      parent (setuid binaries). Disabling it closes a classic container escape step.
+    remediation: >-
+      Set securityContext.allowPrivilegeEscalation: false on every container.
+    references:
+      - https://kubernetes.io/docs/concepts/security/pod-security-standards/
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests: is allowPrivilegeEscalation set to false?
+    select: {kind: "@workloads"}
+    for_each: ["$pod.containers[*]", "$pod.initContainers[*]"]
+    check: {path: securityContext.allowPrivilegeEscalation, equals: false}
+
+  - id: K8S-SEC-006
+    title: Pods use the RuntimeDefault (or a custom) seccomp profile
+    pillar: security
+    severity: medium
+    rationale: >-
+      Without a seccomp profile the container can call the full syscall surface of the host
+      kernel. RuntimeDefault blocks several dozen rarely needed, high-risk syscalls at no cost.
+    remediation: >-
+      Set securityContext.seccompProfile.type: RuntimeDefault at pod level (or Localhost with a
+      profile you maintain). Never Unconfined.
+    references:
+      - https://kubernetes.io/docs/tutorials/security/seccomp/
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests: which seccompProfile do the pods use?
+    select: {kind: "@workloads"}
+    for_each: ["$pod.containers[*]", "$pod.initContainers[*]"]
+    check:
+      all:
+        - {not: {path: securityContext.seccompProfile.type, equals: Unconfined}}
+        - any:
+            - {path: securityContext.seccompProfile.type, in: [RuntimeDefault, Localhost]}
+            - {path: "$pod.securityContext.seccompProfile.type", in: [RuntimeDefault, Localhost]}
+
+  - id: K8S-SEC-007
+    title: Pods do not share host network, PID or IPC namespaces
+    pillar: security
+    severity: high
+    rationale: >-
+      hostNetwork, hostPID and hostIPC break the isolation boundary between the pod and the node:
+      sniffing node traffic, seeing every process, or touching host shared memory.
+    remediation: >-
+      Remove hostNetwork, hostPID and hostIPC (they default to false). Use a Service or
+      NodePort instead of hostNetwork for ingress traffic.
+    references:
+      - https://kubernetes.io/docs/concepts/security/pod-security-standards/
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests: do any pods enable hostNetwork, hostPID or hostIPC?
+    select: {kind: "@workloads"}
+    check:
+      all:
+        - {not: {path: "$pod.hostNetwork", equals: true}}
+        - {not: {path: "$pod.hostPID", equals: true}}
+        - {not: {path: "$pod.hostIPC", equals: true}}
+
+  - id: K8S-SEC-008
+    title: Pods do not auto-mount the service account token
+    pillar: security
+    severity: medium
+    rationale: >-
+      Every pod gets a bearer token for the Kubernetes API by default. A workload that does not call
+      the API should not carry a credential an attacker could steal after a compromise.
+    remediation: >-
+      Set automountServiceAccountToken: false on the pod spec (or its ServiceAccount). If the
+      workload needs the API, use a dedicated ServiceAccount with a minimal Role.
+    references:
+      - https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/
+      - https://kubernetes.io/docs/concepts/security/rbac-good-practices/
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests: does the workload need the Kubernetes API, and is
+      automountServiceAccountToken disabled when it does not?
+    select: {kind: "@workloads"}
+    check: {path: "$pod.automountServiceAccountToken", equals: false}
+
+  - id: K8S-SEC-009
+    title: Pods do not mount hostPath volumes
+    pillar: security
+    severity: high
+    rationale: >-
+      hostPath volumes expose node files to the pod; a writable mount of a sensitive directory is a
+      well-known container escape route.
+    remediation: >-
+      Replace hostPath with emptyDir, a PersistentVolumeClaim, or a projected/configMap/secret
+      volume. If a DaemonSet truly needs node files, mount the narrowest path read-only.
+    references:
+      - https://kubernetes.io/docs/concepts/storage/volumes/#hostpath
+      - https://kubernetes.io/docs/concepts/security/pod-security-standards/
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests: do any pods mount hostPath volumes?
+    select: {kind: "@workloads"}
+    check: {path: "$pod.volumes[*].hostPath", absent: true}
+
+  - id: K8S-SEC-010
+    title: Container images use a pinned, non-latest tag
+    pillar: security
+    severity: high
+    rationale: >-
+      An untagged or :latest image is mutable: the same manifest can run different code tomorrow,
+      which breaks rollback, reproducibility and incident forensics.
+    remediation: >-
+      Reference an immutable version tag (for example 1.4.2) or a digest, produced by your CI
+      pipeline for every build.
+    references:
+      - https://kubernetes.io/docs/concepts/containers/images/
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests: which image references do the containers use?
+    select: {kind: "@workloads"}
+    for_each: ["$pod.containers[*]", "$pod.initContainers[*]"]
+    check:
+      path: image
+      matches: '@sha256:[0-9a-f]{64}$|^(?:.*/)?[^/@:]+:(?!latest$)[^/@:]+$'
+
+  - id: K8S-SEC-011
+    title: Container images are pinned by digest
+    pillar: security
+    severity: low
+    rationale: >-
+      A tag can be re-pointed; a digest cannot. Digest pinning makes the exact bits that were
+      scanned and signed the bits that run.
+    remediation: >-
+      Deploy images as repo/name@sha256:<digest> (keep the tag in a comment or label), and let a
+      bot such as Renovate or Dependabot propose digest bumps.
+    references:
+      - https://kubernetes.io/docs/concepts/containers/images/#image-names
+      - https://slsa.dev/spec/v1.0/levels
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests: are image references pinned by digest?
+    select: {kind: "@workloads"}
+    for_each: ["$pod.containers[*]", "$pod.initContainers[*]"]
+    check: {path: image, matches: '@sha256:[0-9a-f]{64}$'}
+
+  - id: K8S-SEC-012
+    title: Every workload is selected by a NetworkPolicy
+    pillar: security
+    severity: high
+    rationale: >-
+      Without a NetworkPolicy a pod accepts traffic from every other pod in the cluster, so one
+      compromised workload can reach all the others (lateral movement).
+    remediation: >-
+      Add a NetworkPolicy in the workload's namespace whose podSelector matches its pods and which
+      allows only the ingress (and egress) the service actually needs.
+    references:
+      - https://kubernetes.io/docs/concepts/services-networking/network-policies/
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests including NetworkPolicy objects: which policies
+      select this workload's pods?
+    python: netpol_coverage
+
+  - id: K8S-SEC-013
+    title: Namespaces with workloads have a default-deny ingress NetworkPolicy
+    pillar: security
+    severity: medium
+    rationale: >-
+      A default-deny policy inverts the model from "everything is allowed unless blocked" to
+      "nothing is allowed unless declared", so a forgotten workload is not silently exposed.
+    remediation: >-
+      Add a NetworkPolicy with podSelector: {} and policyTypes: [Ingress] and no ingress rules to
+      every application namespace, then allow specific flows with additional policies.
+    references:
+      - https://kubernetes.io/docs/concepts/services-networking/network-policies/#default-deny-all-ingress-traffic
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests including NetworkPolicy objects: is there a
+      default-deny ingress policy for each application namespace?
+    python: default_deny
+
+  - id: K8S-SEC-014
+    title: No secret-looking values are set inline in container env
+    pillar: security
+    severity: high
+    redact: true
+    rationale: >-
+      Literal passwords or tokens in manifests end up in git history, kubectl output and audit logs.
+      Secrets should be injected from a Secret or an external secret store at runtime.
+    remediation: >-
+      Replace env[].value with env[].valueFrom.secretKeyRef (or use the Secrets Store CSI driver /
+      External Secrets Operator) and rotate any value that was committed.
+    references:
+      - https://kubernetes.io/docs/concepts/security/secrets-good-practices/
+      - https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests: are any credentials set as literal env values?
+    select: {kind: "@workloads"}
+    for_each: ["$pod.containers[*].env[*]", "$pod.initContainers[*].env[*]"]
+    check:
+      not:
+        all:
+          - {path: name, matches: '(?i)(pass(word|wd)?|secret|token|api[_-]?key|private[_-]?key|credential)'}
+          - {path: value, exists: true}
+
+  - id: K8S-SEC-015
+    title: Roles do not grant wildcard verbs or resources
+    pillar: security
+    severity: high
+    rationale: >-
+      "*" in verbs or resources grants current and future permissions the author never reviewed;
+      it is the usual route from a single compromised pod to cluster takeover.
+    remediation: >-
+      List the exact apiGroups, resources and verbs the workload needs. Prefer namespaced Roles over
+      ClusterRoles.
+    references:
+      - https://kubernetes.io/docs/concepts/security/rbac-good-practices/
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests including Role/ClusterRole objects: do any use "*"?
+    select: {kind: [Role, ClusterRole]}
+    for_each: ["rules[*]"]
+    check:
+      not:
+        any:
+          - {path: verbs, contains: "*"}
+          - {path: resources, contains: "*"}
+
+  - id: K8S-SEC-016
+    title: Secret objects with inline data are not committed
+    pillar: security
+    severity: high
+    redact: true
+    rationale: >-
+      base64 is encoding, not encryption. A Secret manifest in git exposes its value to everyone with
+      read access to the repository, forever.
+    remediation: >-
+      Remove the data, rotate the credential, and manage it with Sealed Secrets, SOPS, External
+      Secrets or a CSI secret store so only references live in git.
+    references:
+      - https://kubernetes.io/docs/concepts/security/secrets-good-practices/
+      - https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests: do any Secret objects carry inline data?
+    select: {kind: Secret}
+    check:
+      all:
+        - {path: data, absent: true}
+        - {path: stringData, absent: true}

@@ -1,0 +1,398 @@
+# CI/CD pipeline rules (CI, GitHub Actions workflows) and container image rules (IMG, Dockerfile).
+# Tool-detection rules (tests, scanners, SBOM, signing) are regex heuristics over `run:` and
+# `uses:` strings; they show a tool is invoked, not that its results are acted upon.
+rules:
+  - id: CI-001
+    title: The workflow runs automated tests
+    pillar: operational_excellence
+    severity: high
+    rationale: >-
+      A pipeline that never runs tests cannot gate a change. Everything else in the delivery
+      process assumes a failing test blocks the merge.
+    remediation: >-
+      Add a job step that runs the test suite (pytest, npm test, go test, mvn test, make test ...)
+      and make the job a required status check.
+    references:
+      - https://docs.github.com/en/actions/about-github-actions/understanding-github-actions
+      - https://sre.google/sre-book/testing-reliability/
+    requires: [github_workflow]
+    question: >-
+      Provide the .github/workflows files: which job runs the tests?
+    select: {kind: Workflow}
+    check:
+      path: "jobs.*.steps[*].run"
+      quantifier: any
+      matches: '(?i)\b(pytest|npm (run )?test|yarn test|pnpm test|go test|mvn (-\S+ )*(test|verify)|gradlew? test|cargo test|dotnet test|make test|tox|ctest|rspec|phpunit)\b'
+
+  - id: CI-002
+    title: The workflow scans dependencies or images for known vulnerabilities
+    pillar: security
+    severity: high
+    rationale: >-
+      Most shipped code is third-party. A scan in the pipeline finds known-vulnerable packages
+      before they reach production instead of after an advisory lands.
+    remediation: >-
+      Add pip-audit, npm audit, Trivy, Grype, osv-scanner or the dependency-review action to the
+      pipeline and fail on high severity findings.
+    references:
+      - https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/about-dependency-review
+      - https://owasp.org/www-project-top-10-ci-cd-security-risks/
+    requires: [github_workflow]
+    question: >-
+      Provide the .github/workflows files: which step scans for vulnerable dependencies?
+    select: {kind: Workflow}
+    check:
+      any:
+        - path: "jobs.*.steps[*].run"
+          quantifier: any
+          matches: '(?i)\b(pip-audit|npm audit|yarn audit|pnpm audit|trivy|grype|osv-scanner|safety check|govulncheck|snyk)\b'
+        - path: "jobs.*.steps[*].uses"
+          quantifier: any
+          matches: '(?i)(dependency-review-action|aquasecurity/trivy-action|anchore/scan-action|google/osv-scanner|snyk/actions|github/codeql-action/analyze)'
+
+  - id: CI-003
+    title: The workflow scans for committed secrets
+    pillar: security
+    severity: high
+    rationale: >-
+      A leaked credential is usable the moment it is pushed. Scanning every change catches it
+      while rotation is still cheap.
+    remediation: >-
+      Run gitleaks, trufflehog or detect-secrets on every pull request, and enable GitHub push
+      protection.
+    references:
+      - https://docs.github.com/en/code-security/secret-scanning/introduction/about-secret-scanning
+      - https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html
+    requires: [github_workflow]
+    question: >-
+      Provide the .github/workflows files: which step scans for committed secrets?
+    select: {kind: Workflow}
+    check:
+      any:
+        - path: "jobs.*.steps[*].run"
+          quantifier: any
+          matches: '(?i)\b(gitleaks|trufflehog|detect-secrets|git-secrets)\b'
+        - path: "jobs.*.steps[*].uses"
+          quantifier: any
+          matches: '(?i)(gitleaks/gitleaks-action|trufflesecurity/trufflehog|detect-secrets)'
+
+  - id: CI-004
+    title: The workflow produces a software bill of materials (SBOM)
+    pillar: security
+    severity: medium
+    rationale: >-
+      When the next widespread vulnerability lands, an SBOM answers "are we affected?" in minutes
+      rather than days.
+    remediation: >-
+      Generate a CycloneDX or SPDX SBOM (cyclonedx-bom, syft, anchore/sbom-action) and attach it to
+      the build artifacts or release.
+    references:
+      - https://slsa.dev/spec/v1.0/levels
+      - https://owasp.org/www-project-top-10-ci-cd-security-risks/
+    requires: [github_workflow]
+    question: >-
+      Provide the .github/workflows files: which step generates an SBOM?
+    select: {kind: Workflow}
+    check:
+      any:
+        - path: "jobs.*.steps[*].run"
+          quantifier: any
+          matches: '(?i)\b(cyclonedx[\w-]*|syft|spdx-sbom-generator|sbom-tool|docker sbom|trivy sbom)\b'
+        - path: "jobs.*.steps[*].uses"
+          quantifier: any
+          matches: '(?i)(anchore/sbom-action|cyclonedx|advanced-security/sbom-generator-action|spdx-dependency-submission-action)'
+
+  - id: CI-005
+    title: Build artifacts are signed or carry provenance attestations
+    pillar: security
+    severity: medium
+    rationale: >-
+      Signing and provenance let a consumer verify an artifact came from this pipeline and this
+      commit, which defeats tampering between build and deploy (SLSA build provenance).
+    remediation: >-
+      Sign with cosign (keyless OIDC) or use actions/attest-build-provenance, and verify the
+      signature at deploy time.
+    references:
+      - https://slsa.dev/spec/v1.0/levels
+      - https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations/using-artifact-attestations-to-establish-provenance-for-builds
+    requires: [github_workflow]
+    question: >-
+      Provide the .github/workflows files: how are build artifacts signed or attested?
+    select: {kind: Workflow}
+    check:
+      any:
+        - path: "jobs.*.steps[*].run"
+          quantifier: any
+          matches: '(?i)\b(cosign|sigstore|slsa-verifier)\b'
+        - path: "jobs.*.steps[*].uses"
+          quantifier: any
+          matches: '(?i)(sigstore/cosign-installer|slsa-framework/slsa-github-generator|actions/attest-build-provenance|actions/attest)'
+
+  - id: CI-006
+    title: Third-party actions are pinned to a full commit SHA
+    pillar: security
+    severity: high
+    rationale: >-
+      A tag or branch can be moved by whoever controls the action's repository. Only a full commit
+      SHA is immutable, which is the supply-chain attack surface behind several real incidents.
+    remediation: >-
+      Replace uses: owner/action@v4 with uses: owner/action@<40-char sha> (keep the version in a
+      comment) and let Dependabot or Renovate bump it.
+    references:
+      - https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions
+      - https://owasp.org/www-project-top-10-ci-cd-security-risks/
+    requires: [github_workflow]
+    question: >-
+      Provide the .github/workflows files: how are action versions pinned?
+    select: {kind: Workflow}
+    for_each: ["jobs.*.steps[*]", "jobs.*"]
+    where:
+      all:
+        - {path: uses, exists: true}
+        - {not: {path: uses, matches: '^(\./|docker://)'}}
+    check: {path: uses, matches: '@[0-9a-f]{40}$'}
+
+  - id: CI-007
+    title: The workflow sets least-privilege permissions at the top level
+    pillar: security
+    severity: high
+    rationale: >-
+      GITHUB_TOKEN defaults can be read-write on older repositories. An explicit top-level
+      permissions block (usually contents: read) caps what a compromised step can do.
+    remediation: >-
+      Add permissions: contents: read at the workflow level and grant extra scopes per job only
+      where needed.
+    references:
+      - https://docs.github.com/en/actions/writing-workflows/choosing-what-your-workflow-does/controlling-permissions-for-github_token
+    requires: [github_workflow]
+    question: >-
+      Provide the .github/workflows files: what permissions does the workflow grant GITHUB_TOKEN?
+    select: {kind: Workflow}
+    check:
+      all:
+        - {path: permissions, exists: true}
+        - {not: {path: permissions, equals: write-all}}
+
+  - id: CI-008
+    title: pull_request_target workflows never check out the pull request head
+    pillar: security
+    severity: critical
+    rationale: >-
+      pull_request_target runs with write access and secrets in the base repository's context. Checking
+      out and running the PR's code there lets any contributor execute code with those privileges.
+    remediation: >-
+      Use the pull_request trigger for untrusted code. If pull_request_target is unavoidable, never
+      check out github.event.pull_request.head.* and never run PR-controlled scripts.
+    references:
+      - https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions
+      - https://owasp.org/www-project-top-10-ci-cd-security-risks/
+    requires: [github_workflow]
+    question: >-
+      Provide the .github/workflows files: does any pull_request_target workflow check out PR code?
+    select: {kind: Workflow}
+    when: {path: "$meta.triggers", contains: pull_request_target}
+    check:
+      not:
+        path: "jobs.*.steps[*].with.ref"
+        quantifier: any
+        matches: '(?i)(github\.event\.pull_request\.head|github\.head_ref|pull_request\.head\.(sha|ref))'
+
+  - id: CI-009
+    title: Untrusted event text is not interpolated into run scripts
+    pillar: security
+    severity: high
+    rationale: >-
+      Expressions such as the issue title or PR body are expanded into the shell script before it
+      runs, so a crafted title becomes command execution (script injection).
+    remediation: >-
+      Pass the value through an environment variable (env: TITLE: ${{ github.event.issue.title }})
+      and reference "$TITLE" in the script.
+    references:
+      - https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions
+    requires: [github_workflow]
+    question: >-
+      Provide the .github/workflows files: do run steps interpolate attacker-controlled values?
+    select: {kind: Workflow}
+    check:
+      not:
+        path: "jobs.*.steps[*].run"
+        quantifier: any
+        matches: '\$\{\{\s*github\.(event\.(issue\.(title|body)|pull_request\.(title|body|head\.(ref|label))|comment\.body|review\.body|review_comment\.body|head_commit\.message|commits\[[^\]]*\]\.message)|head_ref)\s*\}\}'
+
+  - id: CI-010
+    title: Jobs set a timeout
+    pillar: cost
+    severity: low
+    rationale: >-
+      The default job timeout is six hours. A hung step burns runner minutes (and money) for hours
+      before anyone notices.
+    remediation: Set timeout-minutes on every job, a little above its normal duration.
+    references:
+      - https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions
+    requires: [github_workflow]
+    question: >-
+      Provide the .github/workflows files: do jobs set timeout-minutes?
+    select: {kind: Workflow}
+    for_each: ["jobs.*"]
+    where: {path: steps, exists: true}
+    check: {path: timeout-minutes, exists: true}
+
+  - id: CI-011
+    title: The workflow validates infrastructure as code or policy
+    pillar: operational_excellence
+    severity: medium
+    rationale: >-
+      Catching a misconfigured manifest or Terraform plan in the pull request is far cheaper than
+      catching it as an incident. This closes the loop: the same rules that assess also gate.
+    remediation: >-
+      Run kubeconform, kube-linter, checkov, tfsec, conftest or `pgctl assess --fail-on high` as a
+      required check.
+    references:
+      - https://owasp.org/www-project-top-10-ci-cd-security-risks/
+      - https://learn.microsoft.com/en-us/azure/well-architected/operational-excellence/infrastructure-as-code-design
+    requires: [github_workflow]
+    question: >-
+      Provide the .github/workflows files: which step validates manifests, plans or policy?
+    select: {kind: Workflow}
+    check:
+      any:
+        - path: "jobs.*.steps[*].run"
+          quantifier: any
+          matches: '(?i)\b(kubeconform|kube-linter|kubescape|checkov|tfsec|conftest|terraform validate|pgctl assess)\b'
+        - path: "jobs.*.steps[*].uses"
+          quantifier: any
+          matches: '(?i)(aquasecurity/tfsec|bridgecrewio/checkov|stackrox/kube-linter|instrumenta/kubeval)'
+
+  - id: IMG-001
+    title: The final image stage runs as a non-root user
+    pillar: security
+    severity: high
+    rationale: >-
+      Without a USER instruction the container runs as root, so a compromise of the application is
+      root inside the container and one kernel bug from root on the host.
+    remediation: >-
+      Create an unprivileged user and add USER <uid> before the entrypoint of the final stage.
+    references:
+      - https://docs.docker.com/build/building/best-practices/#user
+      - https://cheatsheetseries.owasp.org/cheatsheets/Docker_Security_Cheat_Sheet.html
+    requires: [dockerfile]
+    question: >-
+      Provide the Dockerfile: which USER does the final stage run as?
+    select: {kind: Dockerfile}
+    check:
+      all:
+        - {path: final.user, exists: true}
+        - {not: {path: final.user, matches: '^(root|0)(:.*)?$'}}
+
+  - id: IMG-002
+    title: Base images use a pinned, non-latest tag
+    pillar: security
+    severity: high
+    rationale: >-
+      An untagged or :latest base image changes under you, so rebuilds are not reproducible and a
+      compromised or broken upstream tag flows straight into production.
+    remediation: Use an explicit version tag (python:3.12.4-slim) or a digest in every FROM.
+    references:
+      - https://docs.docker.com/build/building/best-practices/#pin-base-image-versions
+      - https://cheatsheetseries.owasp.org/cheatsheets/Docker_Security_Cheat_Sheet.html
+    requires: [dockerfile]
+    question: >-
+      Provide the Dockerfile: which base images and tags does it use?
+    select: {kind: Dockerfile}
+    for_each: ["images[*]"]
+    check:
+      path: ref
+      matches: '@sha256:[0-9a-f]{64}$|^(?:.*/)?[^/@:]+:(?!latest$)[^/@:]+$'
+
+  - id: IMG-003
+    title: Base images are pinned by digest
+    pillar: security
+    severity: low
+    rationale: >-
+      A tag can be re-pushed; a digest identifies exact bytes, so what you scanned is what you ship.
+    remediation: >-
+      Pin FROM to name:tag@sha256:<digest> and let Renovate or Dependabot propose updates.
+    references:
+      - https://docs.docker.com/build/building/best-practices/#pin-base-image-versions
+      - https://slsa.dev/spec/v1.0/levels
+    requires: [dockerfile]
+    question: >-
+      Provide the Dockerfile: are base images pinned by digest?
+    select: {kind: Dockerfile}
+    for_each: ["images[*]"]
+    check: {path: ref, matches: '@sha256:[0-9a-f]{64}$'}
+
+  - id: IMG-004
+    title: The Dockerfile does not ADD files from a remote URL
+    pillar: security
+    severity: medium
+    rationale: >-
+      ADD from a URL fetches unverified content at build time with no checksum, and the layer
+      cache hides changes. Fetch with checksum verification in a RUN step instead.
+    remediation: >-
+      Download with curl or wget in a RUN step, verify a pinned sha256, or COPY a vendored file.
+    references:
+      - https://docs.docker.com/build/building/best-practices/#add-or-copy
+    requires: [dockerfile]
+    question: >-
+      Provide the Dockerfile: does it ADD files from remote URLs?
+    select: {kind: Dockerfile}
+    check: {path: "add_urls[*]", absent: true}
+
+  - id: IMG-005
+    title: The image defines a HEALTHCHECK (or documents where health is checked)
+    pillar: reliability
+    severity: low
+    rationale: >-
+      A HEALTHCHECK lets Docker and compose detect a wedged process. Under Kubernetes the probes
+      play this role, so a "# HEALTHCHECK: <where>" comment documenting that is also accepted.
+    remediation: >-
+      Add HEALTHCHECK CMD <probe>, or a comment such as "# HEALTHCHECK: handled by Kubernetes
+      readiness and liveness probes".
+    references:
+      - https://docs.docker.com/reference/dockerfile/#healthcheck
+    requires: [dockerfile]
+    question: >-
+      Provide the Dockerfile: how is container health checked?
+    select: {kind: Dockerfile}
+    check:
+      any:
+        - {path: final.healthcheck, equals: true}
+        - {path: healthcheck_doc, exists: true}
+
+  - id: IMG-006
+    title: No secrets are baked into ENV or ARG
+    pillar: security
+    severity: high
+    redact: true
+    rationale: >-
+      ENV values persist in the image config and ARG values in build history, so anyone who can pull
+      the image can read them.
+    remediation: >-
+      Remove the value, rotate the secret, and use BuildKit secret mounts (RUN --mount=type=secret)
+      or runtime injection.
+    references:
+      - https://docs.docker.com/build/building/best-practices/
+      - https://cheatsheetseries.owasp.org/cheatsheets/Docker_Security_Cheat_Sheet.html
+    requires: [dockerfile]
+    question: >-
+      Provide the Dockerfile: do ENV or ARG instructions set credential values?
+    select: {kind: Dockerfile}
+    check: {path: "secret_vars[*]", absent: true}
+
+  - id: IMG-007
+    title: The Dockerfile does not pipe a download straight into a shell
+    pillar: security
+    severity: medium
+    rationale: >-
+      curl | sh executes whatever the server returns at build time, with no integrity check; a
+      compromised or redirected URL becomes arbitrary code in your image.
+    remediation: >-
+      Download to a file, verify a pinned checksum or signature, then execute it.
+    references:
+      - https://cheatsheetseries.owasp.org/cheatsheets/Docker_Security_Cheat_Sheet.html
+    requires: [dockerfile]
+    question: >-
+      Provide the Dockerfile: does any RUN step pipe a download into a shell?
+    select: {kind: Dockerfile}
+    check: {path: "pipe_to_shell[*]", absent: true}

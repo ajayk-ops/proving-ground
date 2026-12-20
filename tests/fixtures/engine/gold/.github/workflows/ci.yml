@@ -1,0 +1,25 @@
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa01
+      - name: Test
+        run: python -m pytest -q
+      - name: Dependency audit
+        run: pip-audit -r requirements.txt
+      - name: Secret scan
+        run: gitleaks detect --no-banner
+      - name: Policy gate
+        run: pgctl assess . --fail-on high
+      - name: SBOM
+        run: cyclonedx-py environment -o sbom.json
+      - name: Sign
+        run: cosign sign-blob --yes sbom.json

@@ -1,0 +1,204 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.9.0",
+  "resource_changes": [
+    {
+      "address": "azurerm_resource_group.main",
+      "mode": "managed",
+      "type": "azurerm_resource_group",
+      "name": "main",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "rg-shop-prod",
+          "location": "eastus2",
+          "tags": {
+            "team": "team-checkout",
+            "cost-center": "cc-1042",
+            "env": "prod"
+          }
+        },
+        "after_unknown": {}
+      }
+    },
+    {
+      "address": "azurerm_storage_account.data",
+      "mode": "managed",
+      "type": "azurerm_storage_account",
+      "name": "data",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "id"
+        ],
+        "before": null,
+        "after": {
+          "name": "stshopprod001",
+          "account_tier": "Standard",
+          "account_replication_type": "GZRS",
+          "min_tls_version": "TLS1_2",
+          "allow_nested_items_to_be_public": false,
+          "https_traffic_only_enabled": true,
+          "public_network_access_enabled": true,
+          "network_rules": [
+            {
+              "default_action": "Deny",
+              "bypass": [
+                "AzureServices"
+              ]
+            }
+          ],
+          "blob_properties": [
+            {
+              "versioning_enabled": true,
+              "delete_retention_policy": [
+                {
+                  "days": 14
+                }
+              ],
+              "container_delete_retention_policy": [
+                {
+                  "days": 7
+                }
+              ]
+            }
+          ],
+          "immutability_policy": [
+            {
+              "state": "Unlocked",
+              "allow_protected_append_writes": false,
+              "period_since_creation_in_days": 7
+            }
+          ],
+          "tags": {
+            "team": "team-checkout",
+            "cost-center": "cc-1042",
+            "env": "prod"
+          }
+        },
+        "after_unknown": {}
+      }
+    },
+    {
+      "address": "azurerm_key_vault.main",
+      "mode": "managed",
+      "type": "azurerm_key_vault",
+      "name": "main",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "id"
+        ],
+        "before": null,
+        "after": {
+          "name": "kv-shop-prod",
+          "purge_protection_enabled": true,
+          "soft_delete_retention_days": 90,
+          "rbac_authorization_enabled": true,
+          "tags": {
+            "team": "team-checkout",
+            "cost-center": "cc-1042",
+            "env": "prod"
+          }
+        },
+        "after_unknown": {}
+      }
+    },
+    {
+      "address": "azurerm_log_analytics_workspace.main",
+      "mode": "managed",
+      "type": "azurerm_log_analytics_workspace",
+      "name": "main",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "id"
+        ],
+        "before": null,
+        "after": {
+          "name": "log-shop-prod",
+          "daily_quota_gb": 5,
+          "retention_in_days": 30,
+          "tags": {
+            "team": "team-checkout",
+            "cost-center": "cc-1042",
+            "env": "prod"
+          }
+        },
+        "after_unknown": {}
+      }
+    },
+    {
+      "address": "azurerm_monitor_diagnostic_setting.storage",
+      "mode": "managed",
+      "type": "azurerm_monitor_diagnostic_setting",
+      "name": "storage",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "diag-storage"
+        },
+        "after_unknown": {
+          "target_resource_id": true,
+          "log_analytics_workspace_id": true
+        }
+      }
+    },
+    {
+      "address": "azurerm_monitor_diagnostic_setting.vault",
+      "mode": "managed",
+      "type": "azurerm_monitor_diagnostic_setting",
+      "name": "vault",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "diag-vault"
+        },
+        "after_unknown": {
+          "target_resource_id": true,
+          "log_analytics_workspace_id": true
+        }
+      }
+    }
+  ],
+  "configuration": {
+    "root_module": {
+      "resources": [
+        {
+          "address": "azurerm_monitor_diagnostic_setting.storage",
+          "expressions": {
+            "target_resource_id": {
+              "references": [
+                "azurerm_storage_account.data.id",
+                "azurerm_storage_account.data"
+              ]
+            }
+          }
+        },
+        {
+          "address": "azurerm_monitor_diagnostic_setting.vault",
+          "expressions": {
+            "target_resource_id": {
+              "references": [
+                "azurerm_key_vault.main.id",
+                "azurerm_key_vault.main"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+}

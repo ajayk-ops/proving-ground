@@ -1,0 +1,394 @@
+# Kubernetes reliability, performance, cost and operational-excellence rules.
+rules:
+  - id: K8S-REL-001
+    title: Workloads run at least two replicas
+    pillar: reliability
+    severity: high
+    rationale: >-
+      A single replica is a single point of failure: every node drain, eviction or crash is an
+      outage. The effective count is spec.replicas, or the HPA minReplicas when an HPA owns it.
+    remediation: >-
+      Set spec.replicas to 2 or more (3 for tier-0/1 services spread over zones), or give the
+      workload an HPA with minReplicas >= 2.
+    references:
+      - https://kubernetes.io/docs/concepts/workloads/controllers/deployment/
+      - https://sre.google/sre-book/embracing-risk/
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests: how many replicas does each Deployment or
+      StatefulSet run (and is there an HPA)?
+    python: min_replicas
+
+  - id: K8S-REL-002
+    title: Multi-replica workloads are covered by a PodDisruptionBudget
+    pillar: reliability
+    severity: medium
+    rationale: >-
+      Without a PodDisruptionBudget a node upgrade or autoscaler scale-down can evict every replica
+      at once, turning voluntary maintenance into an outage.
+    remediation: >-
+      Add a PodDisruptionBudget (minAvailable or maxUnavailable) whose selector matches the pod
+      labels, in the same namespace as the workload.
+    references:
+      - https://kubernetes.io/docs/tasks/run-application/configure-pdb/
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests including PodDisruptionBudget objects: which budget
+      protects each multi-replica workload?
+    python: pdb_coverage
+
+  - id: K8S-REL-003
+    title: Containers define a readiness probe
+    pillar: reliability
+    severity: high
+    rationale: >-
+      Without a readiness probe Kubernetes sends traffic to a pod the moment its process starts,
+      and keeps sending during startup stalls, so rollouts and restarts cause errors.
+    remediation: >-
+      Add a readinessProbe (HTTP /ready or a TCP/exec check) that fails until the app can serve.
+    references:
+      - https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests: which readinessProbe does each container declare?
+    select: {kind: [Deployment, StatefulSet, DaemonSet]}
+    for_each: ["$pod.containers[*]"]
+    check: {path: readinessProbe, exists: true}
+
+  - id: K8S-REL-004
+    title: Containers define a liveness probe
+    pillar: reliability
+    severity: medium
+    rationale: >-
+      A deadlocked process that still holds its port looks healthy to the kubelet. A liveness probe
+      lets Kubernetes restart it instead of waiting for a human to notice.
+    remediation: >-
+      Add a livenessProbe that checks the process can make progress (not a dependency check), with
+      a failureThreshold generous enough to avoid restart storms.
+    references:
+      - https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests: which livenessProbe does each container declare?
+    select: {kind: [Deployment, StatefulSet, DaemonSet]}
+    for_each: ["$pod.containers[*]"]
+    check: {path: livenessProbe, exists: true}
+
+  - id: K8S-REL-005
+    title: Containers define a startup probe
+    pillar: reliability
+    severity: low
+    rationale: >-
+      A startup probe protects slow-starting apps from being killed by the liveness probe, and lets
+      the liveness probe stay tight once the app is up.
+    remediation: >-
+      Add a startupProbe with failureThreshold * periodSeconds above the worst-case startup time.
+    references:
+      - https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#define-startup-probes
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests: is a startupProbe declared for slow-starting apps?
+    select: {kind: [Deployment, StatefulSet, DaemonSet]}
+    for_each: ["$pod.containers[*]"]
+    check: {path: startupProbe, exists: true}
+
+  - id: K8S-REL-006
+    title: Deployments declare an explicit rolling-update budget
+    pillar: reliability
+    severity: medium
+    rationale: >-
+      The default surge/unavailable budget (25%) rounds in surprising ways for small replica
+      counts. An explicit maxUnavailable keeps capacity during a rollout; Recreate guarantees
+      downtime.
+    remediation: >-
+      Set spec.strategy.type: RollingUpdate with rollingUpdate.maxUnavailable (0 for latency
+      sensitive services) and maxSurge.
+    references:
+      - https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#rolling-update-deployment
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests: what update strategy does each Deployment use?
+    select: {kind: Deployment}
+    check:
+      all:
+        - {not: {path: spec.strategy.type, equals: Recreate}}
+        - {path: spec.strategy.rollingUpdate.maxUnavailable, exists: true}
+
+  - id: K8S-REL-007
+    title: Multi-replica workloads spread across failure domains
+    pillar: reliability
+    severity: medium
+    rationale: >-
+      Replicas that land on the same node or zone fail together. Topology spread constraints (or
+      pod anti-affinity) make "two replicas" actually mean two failure domains.
+    remediation: >-
+      Add topologySpreadConstraints on topology.kubernetes.io/zone (and kubernetes.io/hostname)
+      with whenUnsatisfiable: ScheduleAnyway or DoNotSchedule, or a podAntiAffinity rule.
+    references:
+      - https://kubernetes.io/docs/concepts/scheduling-eviction/topology-spread-constraints/
+      - https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#affinity-and-anti-affinity
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests: how are replicas spread across nodes and zones?
+    python: spread_or_antiaffinity
+
+  - id: K8S-REL-008
+    title: Workloads are scaled by a HorizontalPodAutoscaler with a floor of two
+    pillar: reliability
+    severity: low
+    rationale: >-
+      Static replica counts cannot absorb load spikes or recover capacity lost to failures. An HPA
+      with minReplicas >= 2 keeps redundancy while following demand.
+    remediation: >-
+      Add a HorizontalPodAutoscaler (autoscaling/v2) targeting the workload with minReplicas >= 2
+      and a sensible maxReplicas.
+    references:
+      - https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests including HorizontalPodAutoscaler objects: which
+      HPA targets each workload?
+    python: hpa_coverage
+
+  - id: K8S-REL-009
+    title: Pods set a terminationGracePeriodSeconds of at least 30
+    pillar: reliability
+    severity: low
+    rationale: >-
+      In-flight requests need time to drain after SIGTERM. Leaving the grace period implicit hides
+      the contract between the app's shutdown time and the platform.
+    remediation: >-
+      Set terminationGracePeriodSeconds explicitly (30 or more, longer than the slowest request).
+    references:
+      - https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-termination
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests: what terminationGracePeriodSeconds do the pods set?
+    select: {kind: [Deployment, StatefulSet, DaemonSet]}
+    check: {path: "$pod.terminationGracePeriodSeconds", gte: 30}
+
+  - id: K8S-REL-010
+    title: Containers have a preStop hook for graceful drain
+    pillar: reliability
+    severity: low
+    rationale: >-
+      Endpoint removal and SIGTERM race each other. A short preStop sleep or drain call stops the
+      pod receiving new requests before the app begins shutting down.
+    remediation: >-
+      Add lifecycle.preStop (for example a sleep of 5-10 seconds) so load balancers deregister the
+      pod before the process receives SIGTERM.
+    references:
+      - https://kubernetes.io/docs/concepts/containers/container-lifecycle-hooks/
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests: do containers define lifecycle.preStop hooks?
+    select: {kind: [Deployment, StatefulSet]}
+    for_each: ["$pod.containers[*]"]
+    check: {path: lifecycle.preStop, exists: true}
+
+  - id: K8S-REL-011
+    title: Pods set a priorityClassName
+    pillar: reliability
+    severity: low
+    rationale: >-
+      Under node pressure the scheduler evicts lower-priority pods first. Without an explicit
+      priority class a critical service competes equally with batch jobs.
+    remediation: >-
+      Create PriorityClasses per tier and set priorityClassName on pods of tier-0/1 services.
+    references:
+      - https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests: which priorityClassName do the pods use?
+    select: {kind: [Deployment, StatefulSet]}
+    check: {path: "$pod.priorityClassName", exists: true}
+
+  - id: K8S-PRF-001
+    title: Containers set CPU and memory requests
+    pillar: performance
+    severity: medium
+    rationale: >-
+      The scheduler places pods by their requests. Without them pods are packed blindly, get the
+      BestEffort QoS class, and are the first to be evicted or throttled.
+    remediation: >-
+      Set resources.requests.cpu and resources.requests.memory from observed p95 usage and revisit
+      them with a vertical-pod-autoscaler recommendation.
+    references:
+      - https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests: what resource requests do the containers declare?
+    select: {kind: "@workloads"}
+    for_each: ["$pod.containers[*]"]
+    check:
+      all:
+        - {path: resources.requests.cpu, exists: true}
+        - {path: resources.requests.memory, exists: true}
+
+  - id: K8S-PRF-002
+    title: Containers set a memory limit
+    pillar: performance
+    severity: medium
+    rationale: >-
+      Memory is incompressible. Without a limit one leaking container can exhaust the node and take
+      its neighbours down with an OOM kill cascade.
+    remediation: >-
+      Set resources.limits.memory (equal to the request for Guaranteed behaviour on critical pods).
+    references:
+      - https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/#resource-requests-and-limits-of-pod-and-container
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests: what memory limits do the containers declare?
+    select: {kind: "@workloads"}
+    for_each: ["$pod.containers[*]"]
+    check: {path: resources.limits.memory, exists: true}
+
+  - id: K8S-PRF-003
+    title: Containers set a CPU limit
+    pillar: performance
+    severity: low
+    rationale: >-
+      A CPU limit bounds noisy-neighbour impact and makes capacity planning predictable. It is low
+      severity because limits also cause CFS throttling; some teams deliberately omit them.
+    remediation: >-
+      Set resources.limits.cpu with headroom above the p99 usage, or record why this workload is
+      deliberately unlimited and rely on requests plus node-level isolation.
+    references:
+      - https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests: what CPU limits do the containers declare?
+    select: {kind: "@workloads"}
+    for_each: ["$pod.containers[*]"]
+    check: {path: resources.limits.cpu, exists: true}
+
+  - id: K8S-PRF-004
+    title: HorizontalPodAutoscalers define scale-down stabilization
+    pillar: performance
+    severity: low
+    rationale: >-
+      Without a stabilization window the HPA can scale down on a brief dip and scale back up under
+      the next burst, flapping and adding latency while pods start.
+    remediation: >-
+      Set spec.behavior.scaleDown.stabilizationWindowSeconds (the controller default is 300; make
+      it an explicit, reviewed value).
+    references:
+      - https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/#configurable-scaling-behavior
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests including HorizontalPodAutoscaler objects: what is
+      the scale-down behavior?
+    select: {kind: HorizontalPodAutoscaler}
+    check: {path: spec.behavior.scaleDown.stabilizationWindowSeconds, exists: true}
+
+  - id: K8S-CST-001
+    title: Workloads carry cost-allocation labels (team or owner, and cost-center)
+    pillar: cost
+    severity: medium
+    rationale: >-
+      Spend that cannot be attributed to an owner cannot be optimised or challenged. Consistent
+      labels let cost tooling split the bill per team and cost centre.
+    remediation: >-
+      Add metadata.labels team (or owner) and cost-center to every workload; enforce them with an
+      admission policy (Kyverno or Gatekeeper).
+    references:
+      - https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests: which team and cost-center labels do workloads carry?
+    select: {kind: "@long_running"}
+    check:
+      all:
+        - any:
+            - {path: metadata.labels.team, exists: true}
+            - {path: metadata.labels.owner, exists: true}
+        - {path: 'metadata.labels["cost-center"]', exists: true}
+
+  - id: K8S-CST-002
+    title: Workloads are labelled with their environment
+    pillar: cost
+    severity: low
+    rationale: >-
+      Environment labels separate prod from non-prod spend, which is usually the first and cheapest
+      saving (shutting down or right-sizing non-prod outside working hours).
+    remediation: Add an env (or environment) label such as prod, staging or dev to every workload.
+    references:
+      - https://kubernetes.io/docs/concepts/overview/working-with-objects/common-labels/
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests: which environment label do workloads carry?
+    select: {kind: "@long_running"}
+    check:
+      any:
+        - {path: metadata.labels.env, exists: true}
+        - {path: metadata.labels.environment, exists: true}
+
+  - id: K8S-CST-003
+    title: Namespaces with workloads have a ResourceQuota
+    pillar: cost
+    severity: low
+    rationale: >-
+      A quota caps what one namespace can consume, so a runaway autoscaler or a bad deploy cannot
+      silently multiply the cloud bill or starve other tenants.
+    remediation: >-
+      Add a ResourceQuota (requests.cpu, requests.memory, pods) to each application namespace.
+    references:
+      - https://kubernetes.io/docs/concepts/policy/resource-quotas/
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests including ResourceQuota objects: which quota
+      applies to each application namespace?
+    python: resource_quota
+
+  - id: K8S-OPS-001
+    title: Workloads carry the recommended app.kubernetes.io/name label
+    pillar: operational_excellence
+    severity: low
+    rationale: >-
+      Standard labels let dashboards, alerts, network policies and humans find "everything that
+      belongs to this app" without bespoke conventions.
+    remediation: >-
+      Add app.kubernetes.io/name (and ideally version, part-of, managed-by) to workload metadata.
+    references:
+      - https://kubernetes.io/docs/concepts/overview/working-with-objects/common-labels/
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests: which standard labels do the workloads carry?
+    select: {kind: "@long_running"}
+    check: {path: 'metadata.labels["app.kubernetes.io/name"]', exists: true}
+
+  - id: K8S-OPS-002
+    title: Containers set imagePullPolicy explicitly
+    pillar: operational_excellence
+    severity: low
+    rationale: >-
+      The implicit pull policy depends on the tag (:latest means Always, anything else
+      IfNotPresent), so changing a tag silently changes rollout behaviour.
+    remediation: Set imagePullPolicy to IfNotPresent (immutable tags/digests) or Always.
+    references:
+      - https://kubernetes.io/docs/concepts/containers/images/#image-pull-policy
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests: what imagePullPolicy do containers set?
+    select: {kind: "@workloads"}
+    for_each: ["$pod.containers[*]", "$pod.initContainers[*]"]
+    check: {path: imagePullPolicy, in: [Always, IfNotPresent]}
+
+  - id: K8S-OPS-003
+    title: Workloads are deployed to an explicit, non-default namespace
+    pillar: operational_excellence
+    severity: medium
+    rationale: >-
+      The default namespace has no ownership, quota or policy boundary. Dedicated namespaces are
+      the unit for RBAC, NetworkPolicy, quota and blast-radius containment.
+    remediation: Create a namespace per service or team and set metadata.namespace on every object.
+    references:
+      - https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/
+    requires: [kubernetes]
+    question: >-
+      Provide the rendered Kubernetes manifests: which namespace does each workload deploy into?
+    select: {kind: "@long_running"}
+    check:
+      all:
+        - {path: metadata.namespace, exists: true}
+        - {not: {path: metadata.namespace, equals: default}}

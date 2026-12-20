@@ -1,0 +1,108 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: shop
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop-api
+  namespace: shop
+  labels:
+    app.kubernetes.io/name: shop-api
+    team: team-checkout
+    cost-center: cc-1042
+    env: prod
+spec:
+  replicas: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector:
+    matchLabels: {app: shop-api}
+  template:
+    metadata:
+      labels: {app: shop-api}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      priorityClassName: shop-critical
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: {matchLabels: {app: shop-api}}
+      containers:
+        - name: app
+          image: example.com/shop/shop-api:1.4.2@sha256:1111111111111111111111111111111111111111111111111111111111111111
+          imagePullPolicy: IfNotPresent
+          env:
+            - {name: LOG_LEVEL, value: info}
+            - name: DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: shop-db, key: password}}
+          securityContext:
+            runAsUser: 10001
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            privileged: false
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 250m, memory: 256Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          readinessProbe: {httpGet: {path: /ready, port: 8080}}
+          livenessProbe: {httpGet: {path: /healthz, port: 8080}}
+          startupProbe: {httpGet: {path: /healthz, port: 8080}, failureThreshold: 30}
+          lifecycle:
+            preStop: {exec: {command: [sleep, "5"]}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: shop-api, namespace: shop}
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels: {app: shop-api}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: {name: shop-api, namespace: shop}
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: shop-api}
+  minReplicas: 3
+  maxReplicas: 10
+  behavior:
+    scaleDown: {stabilizationWindowSeconds: 300}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny, namespace: shop}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-ingress, namespace: shop}
+spec:
+  podSelector:
+    matchLabels: {app: shop-api}
+  policyTypes: [Ingress]
+  ingress:
+    - ports: [{port: 8080}]
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata: {name: shop-quota, namespace: shop}
+spec:
+  hard: {requests.cpu: "8", requests.memory: 16Gi, pods: "30"}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: shop-api, namespace: shop}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, list]

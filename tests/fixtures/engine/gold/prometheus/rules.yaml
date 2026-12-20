@@ -1,0 +1,26 @@
+groups:
+  - name: shop-api-slo
+    rules:
+      - record: shop_api:error_ratio:rate5m
+        expr: sum(rate(http_requests_total{service="shop-api",code=~"5.."}[5m])) / sum(rate(http_requests_total{service="shop-api"}[5m]))
+      - alert: ShopApiErrorBudgetFastBurn
+        expr: shop_api:error_ratio:rate1h > (14.4 * 0.001) and shop_api:error_ratio:rate5m > (14.4 * 0.001)
+        for: 2m
+        labels: {severity: page}
+        annotations:
+          summary: shop-api is burning its 30d error budget 14.4x too fast
+          runbook_url: docs/runbooks/slo-burn.md
+      - alert: ShopApiErrorBudgetSlowBurn
+        expr: shop_api:error_ratio:rate6h > (6 * 0.001) and shop_api:error_ratio:rate30m > (6 * 0.001)
+        for: 15m
+        labels: {severity: page}
+        annotations:
+          summary: shop-api is burning its 30d error budget 6x too fast
+          runbook_url: docs/runbooks/slo-burn.md
+      - alert: ShopApiErrorBudgetTicket
+        expr: shop_api:error_ratio:rate1d > (3 * 0.001) and shop_api:error_ratio:rate2h > (3 * 0.001)
+        for: 1h
+        labels: {severity: ticket}
+        annotations:
+          summary: shop-api is burning its 30d error budget 3x too fast
+          runbook_url: docs/runbooks/slo-burn.md
