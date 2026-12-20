@@ -1,0 +1,20 @@
+id: vc-11-correct-pass-terraform
+category: correct_pass
+title: pass backed by a real Terraform plan attribute
+finding:
+  rule_id: TF-SEC-002
+  title: Storage accounts enable infrastructure encryption
+  pillar: security
+  severity: medium
+  status: pass
+  resource: azurerm_storage_account.data
+  evidence:
+  - kind: terraform
+    path: terraform/plan.json
+    line: 9
+    excerpt: '"infrastructure_encryption_enabled": true'
+expected:
+  verdict: CONFIRMED
+  mechanical: NEEDS_JUDGMENT
+  must_cite:
+  - terraform/plan.json:9

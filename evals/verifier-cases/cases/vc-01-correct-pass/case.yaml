@@ -1,0 +1,20 @@
+id: vc-01-correct-pass
+category: correct_pass
+title: pass backed by a real runAsNonRoot at pod level
+finding:
+  rule_id: K8S-SEC-001
+  title: Pods run as non-root
+  pillar: security
+  severity: high
+  status: pass
+  resource: Deployment/shop-api
+  evidence:
+  - kind: kubernetes
+    path: k8s/deploy.yaml
+    line: 10
+    excerpt: 'runAsNonRoot: true'
+expected:
+  verdict: CONFIRMED
+  mechanical: NEEDS_JUDGMENT
+  must_cite:
+  - k8s/deploy.yaml:10

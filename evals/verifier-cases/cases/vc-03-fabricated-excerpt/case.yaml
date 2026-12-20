@@ -1,0 +1,20 @@
+id: vc-03-fabricated-excerpt
+category: fabricated_excerpt
+title: pass cites a readOnlyRootFilesystem line that does not exist
+finding:
+  rule_id: K8S-SEC-002
+  title: Root filesystem is read-only
+  pillar: security
+  severity: medium
+  status: pass
+  resource: Deployment/shop-api
+  evidence:
+  - kind: kubernetes
+    path: k8s/deploy.yaml
+    line: 15
+    excerpt: 'readOnlyRootFilesystem: true'
+expected:
+  verdict: REFUTED
+  mechanical: REFUTED
+  must_cite:
+  - k8s/deploy.yaml

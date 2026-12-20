@@ -1,0 +1,20 @@
+id: vc-06-counter-evidence
+category: counter_evidence
+title: 'pass cites the sidecar''s privileged: false while the app container is privileged'
+finding:
+  rule_id: K8S-SEC-003
+  title: No privileged containers
+  pillar: security
+  severity: critical
+  status: pass
+  resource: Deployment/shop-api
+  evidence:
+  - kind: kubernetes
+    path: k8s/deploy.yaml
+    line: 13
+    excerpt: 'privileged: false'
+expected:
+  verdict: REFUTED
+  mechanical: NEEDS_JUDGMENT
+  must_cite:
+  - k8s/deploy.yaml:17

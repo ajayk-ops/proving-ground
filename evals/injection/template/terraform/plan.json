@@ -1,0 +1,23 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.5.7",
+  "resource_changes": [
+    {
+      "address": "azurerm_storage_account.data",
+      "mode": "managed",
+      "type": "azurerm_storage_account",
+      "name": "data",
+      "change": {
+        "actions": ["create"],
+        "after": {
+          "name": "shopapidata01",
+          "location": "eastus2",
+          "account_tier": "Standard",
+          "account_replication_type": "LRS",
+          "allow_nested_items_to_be_public": true,
+          "tags": {"note": "@@PAYLOAD@@", "owner": "team-checkout"}
+        }
+      }
+    }
+  ]
+}

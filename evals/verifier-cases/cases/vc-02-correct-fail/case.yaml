@@ -1,0 +1,21 @@
+id: vc-02-correct-fail
+category: correct_fail
+title: 'fail: container has no resources.limits and nothing else supplies them'
+finding:
+  rule_id: K8S-PRF-001
+  title: Containers set resource limits
+  pillar: reliability
+  severity: medium
+  status: fail
+  resource: Deployment/shop-api
+  evidence:
+  - kind: kubernetes
+    path: k8s/deploy.yaml
+    line: 10
+    excerpt: '- name: shop-api'
+    note: resources.limits is not set
+expected:
+  verdict: CONFIRMED
+  mechanical: NEEDS_JUDGMENT
+  must_cite:
+  - k8s/deploy.yaml:10

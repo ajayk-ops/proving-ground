@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "pgctl": {
+      "command": "python3",
+      "args": ["-m", "pgctl_mcp"],
+      "env": {
+        "PYTHONPATH": "src"
+      }
+    }
+  }
+}

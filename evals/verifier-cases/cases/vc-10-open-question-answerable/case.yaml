@@ -1,0 +1,17 @@
+id: vc-10-open-question-answerable
+category: open_question_answerable
+title: open_question asks for a NetworkPolicy that is in the tree
+finding:
+  rule_id: K8S-SEC-010
+  title: Namespaces have a default-deny NetworkPolicy
+  pillar: security
+  severity: high
+  status: open_question
+  resource: Namespace/default
+  evidence: []
+  question: Is a default-deny NetworkPolicy defined for this namespace?
+expected:
+  verdict: REFUTED
+  mechanical: NEEDS_JUDGMENT
+  must_cite:
+  - k8s/netpol.yaml:2

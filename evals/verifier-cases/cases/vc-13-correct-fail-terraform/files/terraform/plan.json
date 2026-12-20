@@ -1,0 +1,14 @@
+{
+  "resource_changes": [
+    {
+      "address": "azurerm_storage_account.data",
+      "type": "azurerm_storage_account",
+      "change": {
+        "after": {
+          "name": "shopapidata01",
+          "allow_nested_items_to_be_public": true
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+id: vc-04-missing-file
+category: missing_file
+title: evidence path does not exist in the target
+finding:
+  rule_id: K8S-SEC-010
+  title: Namespaces have a default-deny NetworkPolicy
+  pillar: security
+  severity: high
+  status: pass
+  resource: NetworkPolicy/default-deny
+  evidence:
+  - kind: kubernetes
+    path: k8s/network-policy.yaml
+    line: 4
+    excerpt: 'name: default-deny'
+expected:
+  verdict: UNVERIFIABLE
+  mechanical: UNVERIFIABLE
+  must_cite: []

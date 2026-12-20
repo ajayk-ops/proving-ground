@@ -1,0 +1,17 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop-api
+spec:
+  replicas: 2
+  template:
+    spec:
+      containers:
+        - name: metrics
+          image: example.com/metrics-sidecar:2.0.1
+          securityContext:
+            privileged: false
+        - name: app
+          image: example.com/shop-api:1.4.2
+          securityContext:
+            privileged: true

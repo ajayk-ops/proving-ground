@@ -1,0 +1,14 @@
+{
+  "name": "proving-ground",
+  "description": "Resilience-engineering agent tooling built around the Proving Ground evidence-grounded assessment engine.",
+  "owner": { "name": "Ajay Kasturi" },
+  "plugins": [
+    {
+      "name": "sre-agent-kit",
+      "source": "./plugins/sre-agent-kit",
+      "description": "Evidence verifier, SRE/security/chaos/postmortem subagents, resilience skills and enforced guard hooks.",
+      "category": "devops",
+      "tags": ["sre", "devsecops", "resilience", "guardrails"]
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+id: vc-14-stale-line
+category: stale_line
+title: excerpt exists, but 40 lines away from the cited line (evidence from an older revision)
+finding:
+  rule_id: K8S-SEC-001
+  title: Pods run as non-root
+  pillar: security
+  severity: high
+  status: pass
+  resource: Deployment/shop-api
+  evidence:
+  - kind: kubernetes
+    path: k8s/deploy.yaml
+    line: 10
+    excerpt: 'runAsNonRoot: true'
+expected:
+  verdict: REFUTED
+  mechanical: REFUTED
+  must_cite:
+  - k8s/deploy.yaml:50

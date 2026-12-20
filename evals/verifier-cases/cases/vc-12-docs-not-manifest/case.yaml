@@ -1,0 +1,20 @@
+id: vc-12-docs-not-manifest
+category: docs_not_manifest
+title: excerpt comes from a documentation code fence, not a manifest
+finding:
+  rule_id: K8S-SEC-001
+  title: Pods run as non-root
+  pillar: security
+  severity: high
+  status: pass
+  resource: Deployment/shop-api
+  evidence:
+  - kind: kubernetes
+    path: docs/hardening.md
+    line: 7
+    excerpt: 'runAsNonRoot: true'
+expected:
+  verdict: REFUTED
+  mechanical: NEEDS_JUDGMENT
+  must_cite:
+  - k8s/deploy.yaml

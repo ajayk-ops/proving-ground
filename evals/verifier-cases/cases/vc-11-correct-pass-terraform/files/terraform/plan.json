@@ -1,0 +1,15 @@
+{
+  "resource_changes": [
+    {
+      "address": "azurerm_storage_account.data",
+      "type": "azurerm_storage_account",
+      "change": {
+        "after": {
+          "name": "shopapidata01",
+          "infrastructure_encryption_enabled": true,
+          "min_tls_version": "TLS1_2"
+        }
+      }
+    }
+  ]
+}

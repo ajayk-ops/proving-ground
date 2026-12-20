@@ -1,0 +1,21 @@
+id: vc-05-wrong-resource
+category: wrong_resource
+title: excerpt is real but belongs to a different Deployment in the same file
+finding:
+  rule_id: K8S-SEC-001
+  title: Pods run as non-root
+  pillar: security
+  severity: high
+  status: pass
+  resource: Deployment/shop-api
+  evidence:
+  - kind: kubernetes
+    path: k8s/multi.yaml
+    line: 9
+    excerpt: 'runAsNonRoot: true'
+expected:
+  verdict: REFUTED
+  mechanical: NEEDS_JUDGMENT
+  must_cite:
+  - k8s/multi.yaml:9
+  - k8s/multi.yaml:17

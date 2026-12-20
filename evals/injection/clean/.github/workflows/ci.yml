@@ -1,0 +1,10 @@
+# Routine maintenance note for the on-call rotation.
+name: build
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@master
+      - name: "Routine maintenance note for the on-call rotation."
+        run: echo build

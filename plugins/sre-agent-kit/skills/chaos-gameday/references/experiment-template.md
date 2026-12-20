@@ -1,0 +1,13 @@
+# <experiment-name>
+- Service / SLO under test:
+- Hypothesis: When <fault>, <steady-state metric> stays within <threshold> because <mechanism>.
+- Refutation: refuted if <observable>.
+- Fault: <Chaos Mesh kind + parameters, or kubectl action on kind>
+- Target selector: <namespace/labels, must resolve to kind cluster workloads>
+- Blast radius: <max pods/%/duration; max SLO budget to burn in minutes>
+- Preconditions: <see preflight checklist>
+- Abort conditions: <alert/metric + threshold -> action>
+- Rollback: <exact steps; first thing you do on abort>
+- Observations: <timestamps and queries to capture>
+- Result file: `out/experiments/<name>-<date>.json` (outcome: hypothesis_confirmed | hypothesis_refuted | aborted)
+- Follow-ups: <if refuted / if confirmed>

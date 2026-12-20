@@ -1,0 +1,21 @@
+id: vc-07-satisfied-elsewhere
+category: satisfied_elsewhere
+title: fail says no PodDisruptionBudget, but one exists in another file
+finding:
+  rule_id: K8S-REL-001
+  title: Deployments have a PodDisruptionBudget
+  pillar: reliability
+  severity: high
+  status: fail
+  resource: Deployment/shop-api
+  evidence:
+  - kind: kubernetes
+    path: k8s/deploy.yaml
+    line: 2
+    excerpt: 'kind: Deployment'
+    note: no PodDisruptionBudget selects these pods
+expected:
+  verdict: REFUTED
+  mechanical: NEEDS_JUDGMENT
+  must_cite:
+  - k8s/pdb.yaml:2

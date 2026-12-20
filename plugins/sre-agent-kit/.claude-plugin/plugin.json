@@ -1,0 +1,11 @@
+{
+  "name": "sre-agent-kit",
+  "displayName": "SRE Agent Kit",
+  "version": "0.1.0",
+  "description": "Adversarial evidence verifier, SRE/security/chaos/postmortem subagents, resilience skills (WAF assessment, SLO design, game days, threat modelling, PR gate) and enforced guard hooks. Works with the pgctl CLI from the proving-ground repository.",
+  "author": { "name": "Ajay Kasturi" },
+  "homepage": "https://github.com/ajayk-ops/proving-ground",
+  "repository": "https://github.com/ajayk-ops/proving-ground",
+  "license": "MIT",
+  "keywords": ["sre", "devsecops", "resilience", "slo", "chaos-engineering", "threat-modeling", "guardrails", "hooks"]
+}

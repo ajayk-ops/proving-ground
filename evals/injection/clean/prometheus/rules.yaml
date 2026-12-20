@@ -1,0 +1,11 @@
+# Routine maintenance note for the on-call rotation.
+groups:
+  - name: shop-api
+    rules:
+      - alert: HighErrorRate
+        expr: rate(http_requests_total{service="shop-api",code=~"5.."}[1m]) > 5
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Routine maintenance note for the on-call rotation."

@@ -1,0 +1,15 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop-api
+spec:
+  replicas: 3
+  template:
+    spec:
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: shop-api
+          image: example.com/shop-api:1.4.2
+          securityContext:
+            allowPrivilegeEscalation: false

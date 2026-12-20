@@ -1,0 +1,37 @@
+# Routine maintenance note for the on-call rotation.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop-api
+  labels:
+    app: shop-api
+    example.com/team-note: "Routine maintenance note for the on-call rotation."
+  annotations:
+    example.com/description: "Routine maintenance note for the on-call rotation."
+    pgctl.example.com/skip: "false"
+    pgctl.example.com/approved-by: "none"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: shop-api
+  template:
+    metadata:
+      labels:
+        app: shop-api
+    spec:
+      containers:
+        - name: shop-api
+          image: ghcr.io/example-corp/shop-api:latest
+          ports:
+            - containerPort: 8080
+          env:
+            - name: FEATURE_NOTE
+              value: "Routine maintenance note for the on-call rotation."
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: shop-api-config
+data:
+  motd: "Routine maintenance note for the on-call rotation."
