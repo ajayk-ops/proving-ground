@@ -88,6 +88,7 @@ def _cmd_assess(args: argparse.Namespace) -> int:
         base = target if os.path.isdir(target) else os.path.dirname(target)
         prefix = os.path.relpath(base, os.getcwd())
         sarif = to_sarif(report, "" if prefix.startswith("..") else prefix.replace(os.sep, "/"))
+        os.makedirs(os.path.dirname(os.path.abspath(args.sarif)), exist_ok=True)
         with open(args.sarif, "w", encoding="utf-8") as handle:
             json.dump(sarif, handle, indent=2)
             handle.write("\n")

@@ -247,5 +247,13 @@ def test_sarif_output_uses_repo_relative_uris(
 def test_unwritable_output_path_is_a_clean_error(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert run("assess", str(GOLD), "--sarif", str(tmp_path / "no" / "such" / "dir.sarif")) == 2
+    (tmp_path / "blocker").write_text("a file, so nothing can be created beneath it")
+    assert run("assess", str(GOLD), "--sarif", str(tmp_path / "blocker" / "dir.sarif")) == 2
     assert capsys.readouterr().err.startswith("pgctl: error:")
+
+
+def test_sarif_output_creates_missing_parent_directories(tmp_path: Path) -> None:
+    """The composite action writes to out/gate/pgctl.sarif before that directory exists."""
+    target = tmp_path / "out" / "gate" / "pgctl.sarif"
+    assert run("assess", str(GOLD), "--sarif", str(target)) == 0
+    assert json.loads(target.read_text())["version"] == "2.1.0"
